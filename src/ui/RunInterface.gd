@@ -8,8 +8,10 @@ extends CanvasLayer
 
 const RunCatalog := preload("res://src/data/RunCatalog.gd")
 
-var run_ref: Node2D = null
+var run_ref: Node = null
 var hud_root: Control
+var flash_rect: ColorRect
+var flash_alpha: float = 0.0
 var modal_backdrop: ColorRect
 var modal_holder: CenterContainer
 var current_modal_kind: String = ""
@@ -38,7 +40,7 @@ var minimap_ctrl: Control
 
 
 class MinimapView extends Control:
-	var run_node: Node2D = null
+	var run_node: Node = null
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.05, 0.08, 0.86))
@@ -58,28 +60,25 @@ class MinimapView extends Control:
 
 		var hw: float = maxf(1.0, run_node.arena_half.x)
 		var hh: float = maxf(1.0, run_node.arena_half.y)
-		# Doors
 		for d in run_node.doors:
-			var p: Vector2 = _map_pt(d["pos"], hw, hh)
-			draw_circle(p, 4.0, d.get("color", Color("#fbbf24")))
-		# Unopened caches
+			draw_circle(_map_pt(d["pos"], hw, hh), 4.0, d.get("color", Color("#fbbf24")))
 		for c in run_node.caches:
 			if not bool(c["opened"]):
 				draw_circle(_map_pt(c["pos"], hw, hh), 3.0, Color("#7dd3fc"))
-		# Enemies & Bosses
 		for e in run_node.active_enemies:
 			if is_instance_valid(e) and e.get("alive"):
 				draw_circle(_map_pt(e.global_position, hw, hh), 3.0 if e.get("is_miniboss") else 2.2, Color("#fbbf24") if e.get("is_miniboss") else Color("#ef4444"))
 		for b in run_node.active_bosses:
 			if is_instance_valid(b) and b.get("alive"):
 				draw_circle(_map_pt(b.global_position, hw, hh), 4.5, Color("#ff491c"))
-		# Hero
 		if is_instance_valid(run_node.hero):
 			draw_circle(_map_pt(run_node.hero.global_position, hw, hh), 3.6, Color("#4ade80"))
 
-	func _map_pt(world_pos: Vector2, hw: float, hh: float) -> Vector2:
-		var nx := clampf((world_pos.x + hw) / (hw * 2.0), 0.04, 0.96)
-		var ny := clampf((world_pos.y + hh) / (hh * 2.0), 0.04, 0.96)
+	func _map_pt(world_pos: Variant, hw: float, hh: float) -> Vector2:
+		var wx: float = world_pos.x
+		var wz: float = world_pos.z if world_pos is Vector3 else world_pos.y
+		var nx := clampf((wx + hw) / (hw * 2.0), 0.04, 0.96)
+		var ny := clampf((wz + hh) / (hh * 2.0), 0.04, 0.96)
 		return Vector2(nx * size.x, ny * size.y)
 
 
@@ -115,6 +114,18 @@ func _process(delta: float) -> void:
 	if minimap_ctrl != null:
 		minimap_ctrl.run_node = run_ref
 		minimap_ctrl.queue_redraw()
+	if flash_alpha > 0.0 and flash_rect != null:
+		flash_alpha = maxf(0.0, flash_alpha - delta * 2.8)
+		flash_rect.color.a = flash_alpha * 0.36
+		flash_rect.visible = flash_alpha > 0.01
+
+
+func trigger_damage_flash(color: Color, intensity: float = 0.55) -> void:
+	if flash_rect == null:
+		return
+	flash_rect.color = Color(color.r, color.g, color.b, intensity * 0.36)
+	flash_alpha = clampf(intensity, 0.2, 1.0)
+	flash_rect.visible = true
 
 
 func _build_hud() -> void:
@@ -122,6 +133,13 @@ func _build_hud() -> void:
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud_root)
+
+	flash_rect = ColorRect.new()
+	flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash_rect.color = Color(0.95, 0.15, 0.15, 0.0)
+	flash_rect.visible = false
+	hud_root.add_child(flash_rect)
 
 	# TOP-LEFT: Compact Adaptive Controls Pill
 	var ctrl_panel := PanelContainer.new()
@@ -325,7 +343,7 @@ func _refresh_controls_text() -> void:
 
 
 func _refresh_live_hud() -> void:
-	var hero: CharacterBody2D = run_ref.hero
+	var hero: Node = run_ref.hero
 	if not is_instance_valid(hero):
 		return
 	var biome_short := String(run_ref.current_biome.get("short_name", "Moria"))
@@ -367,7 +385,7 @@ func _refresh_live_hud() -> void:
 	for c in boss_box.get_children():
 		c.queue_free()
 	for i in range(run_ref.active_bosses.size()):
-		var b: Node2D = run_ref.active_bosses[i]
+		var b: Node = run_ref.active_bosses[i]
 		if not is_instance_valid(b) or not b.get("alive"):
 			continue
 		var p := PanelContainer.new()
@@ -479,7 +497,7 @@ func _make_modal_frame(modal_kind: String, title: String, subtitle: String, acce
 func _make_vitals_strip() -> Label:
 	if run_ref == null or not is_instance_valid(run_ref.hero):
 		return UITheme.make_label("", 12, UITheme.COL_TEXT)
-	var h: CharacterBody2D = run_ref.hero
+	var h: Node = run_ref.hero
 	var lbl := UITheme.make_label("HP HP: %d/%d   [#] Shield: %d   * Lives: %d   G: Gold: %dg   M: Mithril: %d" % [
 		h.hp, h.max_hp, h.shield, h.death_defiances, run_ref.gold, run_ref.mithril_earned
 	], 13, UITheme.COL_GOLD_BRIGHT)
@@ -675,7 +693,7 @@ func _on_pause_toggled(paused: bool) -> void:
 func open_pause_build_modal() -> void:
 	if run_ref == null or not is_instance_valid(run_ref.hero):
 		return
-	var h: CharacterBody2D = run_ref.hero
+	var h: Node = run_ref.hero
 	var m: Dictionary = h.mods
 	var root := _make_modal_frame(
 		"pause",

@@ -4,7 +4,7 @@ extends CanvasLayer
 ## Mirror of Galadriel (with exact Current -> Next Rank breakdowns),
 ## Pedestal of the One Ring, Elrond's Spoiler-Free Chronicle, Story Prologue & Controls Guide.
 
-var hub_ref: Node2D = null
+var hub_ref: Node = null
 var hud_root: Control
 var modal_backdrop: ColorRect
 var modal_scroll: ScrollContainer

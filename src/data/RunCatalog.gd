@@ -637,13 +637,13 @@ static func apply_boon_choice(choice: Dictionary, hero: Node, active_boons: Arra
 		var v: float = float(eff["val"]) * scale
 		match k:
 			"bonus_max_hp":
-				var add_hp := int(round(v))
+				var add_hp := float(int(round(v)))
 				hero.max_hp += add_hp
-				hero.hp = mini(hero.max_hp, hero.hp + add_hp)
+				hero.hp = minf(hero.max_hp, hero.hp + add_hp)
 			"room_shield":
 				var add_sh := int(round(v))
 				mods["room_shield"] = int(mods.get("room_shield", 0)) + add_sh
-				hero.shield += add_sh
+				hero.shield += float(add_sh)
 			"room_heal", "kill_heal", "extra_proj":
 				mods[k] = int(mods.get(k, 0)) + int(round(v))
 			"special_cd_mult", "cast_cd_mult", "dash_cd_mult":
