@@ -72,6 +72,13 @@ var footstep_timer: float = 0.0
 var flash_timer: float = 0.0
 var input_locked: bool = false
 var is_hub_mode: bool = true
+var r_stick_hold_timer: float = 0.0
+var _prev_pad_r2: bool = false
+var _prev_pad_l2: bool = false
+var _prev_pad_sq: bool = false
+var _prev_pad_tri: bool = false
+var _prev_pad_cir: bool = false
+var _prev_pad_dash: bool = false
 
 
 func _ready() -> void:
@@ -195,6 +202,7 @@ func _physics_process(delta: float) -> void:
 	perfect_dash_window = maxf(0.0, perfect_dash_window - delta)
 	ring_cd = maxf(0.0, ring_cd - delta)
 	flash_timer = maxf(0.0, flash_timer - delta)
+	r_stick_hold_timer = maxf(0.0, r_stick_hold_timer - delta)
 
 	if ring_active:
 		ring_timer -= delta
@@ -221,22 +229,25 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
-	# Aiming (Mouse or Dual-Stick PS/Xbox with full X+Y deadzone & subtle Hades-style Aim Assist!)
+	# Movement (WASD / Arrows / D-Pad / Left Stick across all connected pads)
 	var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if InputDeviceManager.current_mode == "keyboard":
+	if move_vec.length() < 0.2:
+		var ls := InputDeviceManager.get_best_left_stick()
+		if ls.length() >= 0.22:
+			move_vec = ls.limit_length(1.0)
+
+	# Aiming: Decoupled from visual prompt style!
+	# - Mouse+Keyboard ALWAYS aims toward the cursor independently of WASD movement (even if PS5/Xbox prompts are locked!).
+	# - Controller Right Stick aims 360° independently of Left Stick movement (with 0.45s hold so kiting & shooting never snaps back!).
+	var r_stick := InputDeviceManager.get_best_right_stick()
+	if r_stick.length() >= 0.22:
+		InputDeviceManager.aim_source = "gamepad"
+		aim_angle = _apply_controller_aim_assist(r_stick.angle())
+		r_stick_hold_timer = 0.45
+	elif InputDeviceManager.aim_source == "mouse":
 		aim_angle = (get_global_mouse_position() - global_position).angle()
-	else:
-		var joy_id: int = InputDeviceManager.active_joy_device
-		var r_stick := Vector2.ZERO
-		if joy_id >= 0:
-			r_stick = Vector2(
-				Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_X),
-				Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_Y)
-			)
-		if r_stick.length() >= 0.24:
-			aim_angle = _apply_controller_aim_assist(r_stick.angle())
-		elif move_vec.length() >= 0.24:
-			aim_angle = _apply_controller_aim_assist(move_vec.angle())
+	elif r_stick_hold_timer <= 0.0 and move_vec.length() >= 0.24 and attack_anim <= 0.0 and not is_charging:
+		aim_angle = _apply_controller_aim_assist(move_vec.angle())
 
 	if dash_timer > 0.0:
 		dash_timer -= delta
@@ -249,11 +260,33 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	# Direct hardware rising-edge trigger/button polling alongside InputMap (guarantees PS5 DualSense & Xbox work across all Web browsers!)
+	var r2_now: bool = InputDeviceManager.get_trigger_right() > 0.35
+	var l2_now: bool = InputDeviceManager.get_trigger_left() > 0.35
+	var sq_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_X)
+	var tri_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_Y)
+	var cir_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_B)
+	var dash_pad_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+
+	var attack_just: bool = Input.is_action_just_pressed("attack") or (r2_now and not _prev_pad_r2) or (sq_now and not _prev_pad_sq)
+	var attack_held: bool = Input.is_action_pressed("attack") or r2_now or sq_now
+	var special_just: bool = Input.is_action_just_pressed("special") or (tri_now and not _prev_pad_tri)
+	var cast_just: bool = Input.is_action_just_pressed("cast") or (cir_now and not _prev_pad_cir)
+	var dash_just: bool = Input.is_action_just_pressed("dash") or (dash_pad_now and not _prev_pad_dash)
+	var ring_just: bool = Input.is_action_just_pressed("one_ring") or (l2_now and not _prev_pad_l2)
+
+	_prev_pad_r2 = r2_now
+	_prev_pad_l2 = l2_now
+	_prev_pad_sq = sq_now
+	_prev_pad_tri = tri_now
+	_prev_pad_cir = cir_now
+	_prev_pad_dash = dash_pad_now
+
 	# Actions
-	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0:
+	if dash_just and dash_cd <= 0.0:
 		_perform_dash(move_vec)
 
-	if Input.is_action_just_pressed("one_ring") and has_one_ring and not ring_active and ring_cd <= 0.0:
+	if ring_just and has_one_ring and not ring_active and ring_cd <= 0.0:
 		ring_active = true
 		ring_timer = 6.0
 		AudioManager.play_sfx("boon", 0.03, -2.0)
@@ -261,14 +294,14 @@ func _physics_process(delta: float) -> void:
 			vfx_layer.spawn_shockwave(global_position, 150.0, Color("#fbbf24"), 0.45, 7.0)
 			vfx_layer.spawn_text(global_position + Vector2(0, -64), "THE UNSEEN WORLD!", Color("#fde047"), 18, true)
 
-	if Input.is_action_just_pressed("attack"):
+	if attack_just:
 		_perform_primary_attack()
 		is_charging = true
 		charge_time = 0.0
 		charge_ready = false
 		charge_pinged = false
 
-	if is_charging and Input.is_action_pressed("attack"):
+	if is_charging and attack_held:
 		charge_time += delta * float(mods.get("charge_speed_mult", 1.0))
 		if charge_time >= charge_required and not charge_ready:
 			charge_ready = true
@@ -284,10 +317,10 @@ func _physics_process(delta: float) -> void:
 		charge_time = 0.0
 		charge_ready = false
 
-	if Input.is_action_just_pressed("special") and special_cd <= 0.0:
+	if special_just and special_cd <= 0.0:
 		_perform_signature_special()
 
-	if Input.is_action_just_pressed("cast") and cast_cd <= 0.0:
+	if cast_just and cast_cd <= 0.0:
 		_perform_cast()
 
 	_update_visual_animation(delta)
@@ -889,7 +922,7 @@ func _draw() -> void:
 	var col: Color = hero_data.get("color", Color("#ffd27d"))
 	# Crisp subtle ground aim arc + directional chevron when playing on PlayStation / Xbox controller!
 	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.36, aim_angle + 0.36, 18, Color(col.r, col.g, col.b, 0.78), 2.8, true)
-	if InputDeviceManager.current_mode != "keyboard":
+	if InputDeviceManager.aim_source == "gamepad":
 		var tip := Vector2(0, 4) + Vector2.from_angle(aim_angle) * 52.0
 		var perp := Vector2(-sin(aim_angle), cos(aim_angle))
 		var back := Vector2(0, 4) + Vector2.from_angle(aim_angle) * 41.0

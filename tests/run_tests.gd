@@ -49,13 +49,19 @@ func _run_all_tests() -> void:
 
 	# PlayStation & Xbox Controller Compatibility Verification
 	var idm: Node = root.get_node("InputDeviceManager")
-	_assert(idm.detect_brand_from_name("DualSense Wireless Controller (054c-0ce6)") == "ps5", "Detects PS5 DualSense controller")
-	_assert(idm.detect_brand_from_name("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)") == "ps5", "Detects PS4 DualShock via Web Gamepad API string")
-	_assert(idm.detect_brand_from_name("Xbox Wireless Controller (XInput 045e)") == "xbox", "Detects Xbox One / Series X|S controller")
+	_assert(idm.detect_brand_from_name("DualSense Wireless Controller (054c-0ce6)", 18) == "ps5", "Detects PS5 DualSense controller")
+	_assert(idm.detect_brand_from_name("Extended Gamepad", 18) == "ps5", "Detects Safari privacy-masked PS5 DualSense via 18-button touchpad signature")
+	_assert(idm.detect_brand_from_name("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)", 18) == "ps5", "Detects PS4 DualShock via Web Gamepad API string")
+	_assert(idm.detect_brand_from_name("Xbox Wireless Controller (XInput 045e)", 17) == "xbox", "Detects Xbox One / Series X|S controller")
 	_assert(InputMap.has_action("ui_tab_prev") and InputMap.has_action("ui_tab_next"), "Shoulder tab actions (L1/R1 & LB/RB) registered")
 	idm.set_prompt_override("ps5")
 	var ps_sc: Dictionary = idm.get_scheme()
 	_assert(ps_sc["is_controller"] and not String(ps_sc["confirm"]).is_empty() and "Cross" in String(ps_sc["dash"]) and "Square" in String(ps_sc["attack"]), "PlayStation prompt scheme has clean Web-safe labels")
+	var key_ev := InputEventKey.new()
+	key_ev.pressed = true
+	key_ev.physical_keycode = KEY_A
+	idm._input(key_ev)
+	_assert(idm.aim_source == "mouse" and idm.current_mode == "ps5", "Manual PlayStation prompt override does NOT break Mouse+Keyboard independent aiming")
 	idm.set_prompt_override("xbox")
 	var xb_sc: Dictionary = idm.get_scheme()
 	_assert(xb_sc["is_controller"] and String(xb_sc["confirm"]) == "A" and "X / RT" in String(xb_sc["attack"]) and String(xb_sc["back"]) == "B", "Xbox prompt scheme has clean Web-safe labels")
