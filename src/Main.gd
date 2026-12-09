@@ -30,6 +30,7 @@ func _ready() -> void:
 	GameEvents.modal_closed.connect(func():
 		if title_screen.visible:
 			hub_ui.visible = false
+			UITheme.focus_first_button(title_screen.slots_row)
 	)
 
 	_show_title_screen()

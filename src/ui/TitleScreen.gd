@@ -12,7 +12,7 @@ var confirm_delete_slot: int = -1
 
 
 func _ready() -> void:
-	layer = 50
+	layer = 20
 	_build_ui()
 	GameEvents.input_scheme_changed.connect(func(_s): refresh())
 	refresh()
@@ -93,7 +93,7 @@ func _build_ui() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("pause"):
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
 		open_controls_requested.emit()
 		get_viewport().set_input_as_handled()
 
