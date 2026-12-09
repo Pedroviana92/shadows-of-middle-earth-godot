@@ -83,7 +83,7 @@ func _build_ui() -> void:
 	vb.add_child(slots_row)
 
 	var foot := Label.new()
-	foot.text = "💾 Progress saves automatically (3 independent Chronicles) • Keyboard + Mouse or PS5 DualSense / Xbox supported"
+	foot.text = " Progress saves automatically (3 independent Chronicles) • Keyboard + Mouse or PS5 DualSense / Xbox supported"
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	foot.add_theme_font_size_override("font_size", 12)
 	foot.add_theme_color_override("font_color", Color("#94a3b8"))
@@ -125,7 +125,7 @@ func refresh() -> void:
 
 		if is_empty:
 			var empty_lbl := Label.new()
-			empty_lbl.text = "\n💍\nFresh First-Time Adventure\n\nBegin in Rivendell with Aragorn, Legolas & Gimli, painted 2D lighting, and guided weapon setup."
+			empty_lbl.text = "\n(O)\nFresh First-Time Adventure\n\nBegin in Rivendell with Aragorn, Legolas & Gimli, painted 2D lighting, and guided weapon setup."
 			empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			empty_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -133,7 +133,7 @@ func refresh() -> void:
 			cvb.add_child(empty_lbl)
 
 			var new_btn := Button.new()
-			new_btn.text = "✦ NEW GAME"
+			new_btn.text = "* NEW GAME"
 			UITheme.style_button(new_btn, true)
 			new_btn.pressed.connect(func():
 				AudioManager.play_sfx("boon")
@@ -164,7 +164,7 @@ func refresh() -> void:
 			hero_row.add_child(name_lbl)
 
 			var stats_lbl := Label.new()
-			stats_lbl.text = "◆ Mithril: %d\n♛ Bosses: %d / 4\n⚔ Heroes: %d / 7\n🗡 Weapons: %d / %d" % [
+			stats_lbl.text = "* Mithril: %d\n Bosses: %d / 4\n[+] Heroes: %d / 7\n/ Weapons: %d / %d" % [
 				sum["mithril"], sum["bosses_defeated"], sum["heroes_count"], sum["weapons_count"], DataRegistry.WEAPONS.size()
 			]
 			stats_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -177,7 +177,7 @@ func refresh() -> void:
 			cvb.add_child(act_row)
 
 			var load_btn := Button.new()
-			load_btn.text = "▶ LOAD GAME"
+			load_btn.text = "> LOAD GAME"
 			load_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			UITheme.style_button(load_btn, true)
 			load_btn.pressed.connect(func():

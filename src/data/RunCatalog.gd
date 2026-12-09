@@ -117,7 +117,7 @@ const BIOMES: Array[Dictionary] = [
 	{
 		"id": "amon_hen",
 		"act_number": 1,
-		"name": "Mines of Moria ➔ Amon Hen",
+		"name": "Mines of Moria -> Amon Hen",
 		"short_name": "Moria & Amon Hen",
 		"boss_id": "boromir",
 		"music": "amon_hen",
@@ -215,12 +215,12 @@ const RARITIES: Array[Dictionary] = [
 ]
 
 const BOON_GIVERS: Array[Dictionary] = [
-	{"id": "varda", "name": "Varda, Queen of the Stars", "title": "Starlight & Critical Precision", "color": Color("#7dd3fc"), "icon": "✦"},
-	{"id": "aule", "name": "Aulë, Smith of the Valar", "title": "Forge-Fire, Armor Shred & Movesets", "color": Color("#fb923c"), "icon": "🔥"},
-	{"id": "elrond", "name": "Lord Elrond of Rivendell", "title": "Wisdom, Healing & Wards", "color": Color("#4ade80"), "icon": "🌿"},
-	{"id": "orome", "name": "Oromë, Great Huntsman", "title": "Swiftness, Tempo & Lightning", "color": Color("#fde047"), "icon": "⚡"},
-	{"id": "ulmo", "name": "Ulmo, Lord of Waters", "title": "Frost, Tidal Surge & Shields", "color": Color("#38bdf8"), "icon": "❄"},
-	{"id": "treebeard", "name": "Treebeard, Eldest of Ents", "title": "Ancient Might, Vitality & Thorns", "color": Color("#a3e635"), "icon": "🌳"},
+	{"id": "varda", "name": "Varda, Queen of the Stars", "title": "Starlight & Critical Precision", "color": Color("#7dd3fc"), "icon": "*"},
+	{"id": "aule", "name": "Aulë, Smith of the Valar", "title": "Forge-Fire, Armor Shred & Movesets", "color": Color("#fb923c"), "icon": "*"},
+	{"id": "elrond", "name": "Lord Elrond of Rivendell", "title": "Wisdom, Healing & Wards", "color": Color("#4ade80"), "icon": "+"},
+	{"id": "orome", "name": "Oromë, Great Huntsman", "title": "Swiftness, Tempo & Lightning", "color": Color("#fde047"), "icon": "!"},
+	{"id": "ulmo", "name": "Ulmo, Lord of Waters", "title": "Frost, Tidal Surge & Shields", "color": Color("#38bdf8"), "icon": "*"},
+	{"id": "treebeard", "name": "Treebeard, Eldest of Ents", "title": "Ancient Might, Vitality & Thorns", "color": Color("#a3e635"), "icon": "*"},
 ]
 
 const SPECIAL_EVOLUTIONS: Array[Dictionary] = [

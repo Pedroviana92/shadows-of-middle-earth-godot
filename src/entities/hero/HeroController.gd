@@ -353,7 +353,7 @@ func take_damage(raw_amount: float, attacker_pos: Vector2 = Vector2.ZERO, _attac
 		AudioManager.play_sfx("crit", 0.04, -3.0)
 		if vfx_layer != null:
 			vfx_layer.spawn_shockwave(global_position, 92.0, Color("#7dd3fc"), 0.3, 5.0)
-			vfx_layer.spawn_text(global_position + Vector2(0, -68), "✦ PERFECT DASH!", Color("#7dd3fc"), 16, true)
+			vfx_layer.spawn_text(global_position + Vector2(0, -68), "* PERFECT DASH!", Color("#7dd3fc"), 16, true)
 		return
 	if invuln_timer > 0.0 or ring_active:
 		return
@@ -390,7 +390,7 @@ func take_damage(raw_amount: float, attacker_pos: Vector2 = Vector2.ZERO, _attac
 			AudioManager.play_sfx("boon", 0.03, -1.0)
 			if vfx_layer != null:
 				vfx_layer.spawn_shockwave(global_position, 220.0, Color("#fde047"), 0.6, 9.0)
-				vfx_layer.spawn_text(global_position + Vector2(0, -76), "🔥 DEATH DEFIANCE!", Color("#fde047"), 20, true)
+				vfx_layer.spawn_text(global_position + Vector2(0, -76), "* DEATH DEFIANCE!", Color("#fde047"), 20, true)
 			_hit_enemies_area(global_position, 220.0, 55.0, Color("#fde047"), "special", false, 320.0, 1.0)
 		else:
 			hero_died.emit()
@@ -755,7 +755,7 @@ func _update_pending_specials(delta: float) -> void:
 				_fire_leap_slam(spec, float(ps["dmg"]), float(ps["area_mult"]), spec["color"], spec["accent"], false)
 			elif ps["kind"] == "twin_echo":
 				if vfx_layer != null:
-					vfx_layer.spawn_text(global_position + Vector2(0, -56), "✦ PHANTOM ECHO!", Color("#fde047"), 15, true)
+					vfx_layer.spawn_text(global_position + Vector2(0, -56), "* PHANTOM ECHO!", Color("#fde047"), 15, true)
 				_launch_special_archetype(spec, float(ps["dmg"]), float(ps["area_mult"]), true)
 
 

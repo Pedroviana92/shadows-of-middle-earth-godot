@@ -152,7 +152,7 @@ func _build_hud() -> void:
 	room_lbl = UITheme.make_label("Act I • Chamber 1/4", 13, UITheme.COL_GOLD_BRIGHT)
 	room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sp_v.add_child(room_lbl)
-	resources_lbl = UITheme.make_label("🪙 15g   💎 0 Mithril", 13, UITheme.COL_MITHRIL)
+	resources_lbl = UITheme.make_label("G: 15g   M: 0 Mithril", 13, UITheme.COL_MITHRIL)
 	resources_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sp_v.add_child(resources_lbl)
 
@@ -161,7 +161,7 @@ func _build_hud() -> void:
 	btn_row.add_theme_constant_override("separation", 6)
 	tr_vbox.add_child(btn_row)
 
-	var build_btn := UITheme.make_button("📜 Build (Tab)", false, Color("#60a5fa"))
+	var build_btn := UITheme.make_button(" Build (Tab)", false, Color("#60a5fa"))
 	build_btn.custom_minimum_size = Vector2(118.0, 30.0)
 	build_btn.pressed.connect(func():
 		if run_ref != null and not run_ref.run_over:
@@ -169,15 +169,15 @@ func _build_hud() -> void:
 	)
 	btn_row.add_child(build_btn)
 
-	var mute_btn := UITheme.make_button("🔊", false, Color("#94a3b8"))
+	var mute_btn := UITheme.make_button("SFX:ON", false, Color("#94a3b8"))
 	mute_btn.custom_minimum_size = Vector2(40.0, 30.0)
 	mute_btn.pressed.connect(func():
 		var m := AudioManager.toggle_mute()
-		mute_btn.text = "🔇" if m else "🔊"
+		mute_btn.text = "SFX:OFF" if m else "SFX:ON"
 	)
 	btn_row.add_child(mute_btn)
 
-	var pause_btn := UITheme.make_button("☰ Pause", false, UITheme.COL_GOLD)
+	var pause_btn := UITheme.make_button("= Pause", false, UITheme.COL_GOLD)
 	pause_btn.custom_minimum_size = Vector2(86.0, 30.0)
 	pause_btn.pressed.connect(func():
 		if run_ref != null and not run_ref.run_over:
@@ -331,14 +331,14 @@ func _refresh_live_hud() -> void:
 	var biome_short := String(run_ref.current_biome.get("short_name", "Moria"))
 	var wave_str := " • Wave %d/%d" % [run_ref.current_wave_idx, run_ref.total_waves] if run_ref.chamber_kind == "combat" and not run_ref.room_cleared else ""
 	room_lbl.text = "Act %d: %s • Chamber %d/4%s" % [run_ref.act_index + 1, biome_short, run_ref.chamber_in_act, wave_str]
-	resources_lbl.text = "🪙 %dg   💎 %d Mithril   ☠ %d" % [run_ref.gold, run_ref.mithril_earned, run_ref.kills]
+	resources_lbl.text = "G: %dg   M: %d Mithril   K: %d" % [run_ref.gold, run_ref.mithril_earned, run_ref.kills]
 
 	hero_name_lbl.text = "%s • %s" % [String(hero.hero_data["name"]), String(hero.weapon_data["short_name"])]
-	lives_lbl.text = "🔥".repeat(maxi(0, hero.death_defiances))
+	lives_lbl.text = "*".repeat(maxi(0, hero.death_defiances))
 	hp_bar.max_value = maxf(1.0, float(hero.max_hp))
 	hp_bar.value = float(hero.hp)
 	hp_lbl.text = "%d / %d" % [hero.hp, hero.max_hp]
-	shield_lbl.text = ("🛡 +%d" % hero.shield) if hero.shield > 0 else ""
+	shield_lbl.text = ("[#] +%d" % hero.shield) if hero.shield > 0 else ""
 
 	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
 	var ca_txt := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
@@ -375,7 +375,7 @@ func _refresh_live_hud() -> void:
 		boss_box.add_child(p)
 		var v := VBoxContainer.new()
 		p.add_child(v)
-		var shield_tag := "  [🛡 BARRIER ACTIVE — SLAY URUKS!]" if b.shield_immune else ""
+		var shield_tag := "  [[#] BARRIER ACTIVE — SLAY URUKS!]" if b.shield_immune else ""
 		var nm := UITheme.make_label("%s%s   %d / %d" % [b.display_name, shield_tag, int(ceil(b.hp)), int(b.max_hp)], 13, b.glow_color)
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(nm)
@@ -405,7 +405,7 @@ func _refresh_live_hud() -> void:
 			arow.add_child(ap)
 			var av := VBoxContainer.new()
 			ap.add_child(av)
-			av.add_child(UITheme.make_label("🛡 Protect %s: %d / %d" % [a.display_name, int(ceil(a.hp)), int(a.max_hp)], 12, Color("#86efac")))
+			av.add_child(UITheme.make_label("[#] Protect %s: %d / %d" % [a.display_name, int(ceil(a.hp)), int(a.max_hp)], 12, Color("#86efac")))
 			var abar := ProgressBar.new()
 			abar.custom_minimum_size = Vector2(180.0, 10.0)
 			abar.max_value = maxf(1.0, a.max_hp)
@@ -480,7 +480,7 @@ func _make_vitals_strip() -> Label:
 	if run_ref == null or not is_instance_valid(run_ref.hero):
 		return UITheme.make_label("", 12, UITheme.COL_TEXT)
 	var h: CharacterBody2D = run_ref.hero
-	var lbl := UITheme.make_label("❤ HP: %d/%d   🛡 Shield: %d   🔥 Lives: %d   🪙 Gold: %dg   💎 Mithril: %d" % [
+	var lbl := UITheme.make_label("HP HP: %d/%d   [#] Shield: %d   * Lives: %d   G: Gold: %dg   M: Mithril: %d" % [
 		h.hp, h.max_hp, h.shield, h.death_defiances, run_ref.gold, run_ref.mithril_earned
 	], 13, UITheme.COL_GOLD_BRIGHT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -494,7 +494,7 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 	var gcol: Color = giver.get("color", UITheme.COL_GOLD)
 	var root := _make_modal_frame(
 		"boon",
-		"%s  %s" % [String(giver.get("icon", "✦")), String(giver.get("name", "Blessing of the Valar"))],
+		"%s  %s" % [String(giver.get("icon", "*")), String(giver.get("name", "Blessing of the Valar"))],
 		String(giver.get("title", "Choose one blessing to empower your Fellowship run")),
 		gcol,
 		920.0
@@ -520,7 +520,7 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 
 		var tag_txt := "%s • %s" % [String(rarity.get("name", "Common")).to_upper(), String(ch.get("slot", "Skill"))]
 		if bool(ch.get("is_upgrade", false)):
-			tag_txt += " • UPGRADE Lv.%d ➔ %d" % [int(ch["current_rank"]), int(ch["next_rank"])]
+			tag_txt += " • UPGRADE Lv.%d -> %d" % [int(ch["current_rank"]), int(ch["next_rank"])]
 		cv.add_child(UITheme.make_label(tag_txt, 11, rcol))
 		cv.add_child(UITheme.make_label(String(ch["name"]), 16, UITheme.COL_GOLD_BRIGHT))
 
@@ -530,14 +530,14 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 
 		# Exact Current -> Next stat rows!
 		for row in ch.get("stat_rows", []):
-			var r_lbl := UITheme.make_label("• %s: %s ➔ %s (%s)" % [
+			var r_lbl := UITheme.make_label("• %s: %s -> %s (%s)" % [
 				String(row["label"]), String(row["curr"]), String(row["next"]), String(row["delta"])
 			], 12, Color("#86efac"))
 			r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			cv.add_child(r_lbl)
 
 		if not String(ch.get("replaces", "")).is_empty():
-			var rep := UITheme.make_label("⚠ Replaces active: %s" % String(ch["replaces"]), 11, Color("#fb923c"))
+			var rep := UITheme.make_label("(!) Replaces active: %s" % String(ch["replaces"]), 11, Color("#fb923c"))
 			rep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			cv.add_child(rep)
 
@@ -563,7 +563,7 @@ func open_hobbit_modal(hobbit: Dictionary) -> void:
 	var hcol: Color = hobbit.get("color", Color("#86efac"))
 	var root := _make_modal_frame(
 		"hobbit",
-		"🌿 %s — %s" % [String(hobbit["name"]), String(hobbit["title"])],
+		"+ %s — %s" % [String(hobbit["name"]), String(hobbit["title"])],
 		String(hobbit["quote"]),
 		hcol,
 		880.0
@@ -607,7 +607,7 @@ func open_hobbit_modal(hobbit: Dictionary) -> void:
 func open_shop_modal(act_idx: int) -> void:
 	var root := _make_modal_frame(
 		"shop",
-		"🛒 Merry & Pippin — Second Breakfast Supply Cart",
+		" Merry & Pippin — Second Breakfast Supply Cart",
 		"Act %d Prices (×%.2f) • “Choose wisely — we don't give discounts in Mordor!”" % [act_idx + 1, RunCatalog.SHOP_ACT_PRICE_MULTS[clampi(act_idx, 0, 3)]],
 		Color("#f7a959"),
 		860.0
@@ -679,7 +679,7 @@ func open_pause_build_modal() -> void:
 	var m: Dictionary = h.mods
 	var root := _make_modal_frame(
 		"pause",
-		"📜 FELLOWSHIP PAUSE & BUILD INSPECTOR",
+		" FELLOWSHIP PAUSE & BUILD INSPECTOR",
 		"%s • %s • Act %d: %s" % [String(h.hero_data["name"]), String(h.weapon_data["name"]), run_ref.act_index + 1, String(run_ref.current_biome.get("short_name", ""))],
 		UITheme.COL_GOLD,
 		880.0
@@ -693,7 +693,7 @@ func open_pause_build_modal() -> void:
 	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.18, 0.94), Color("#60a5fa", 0.55), 1, 8))
 	root.add_child(stats_box)
 	var slbl := UITheme.make_label(
-		"⚔ Attack DMG: ×%.2f   ⚡ Attack SPD: ×%.2f   ★ Special DMG: ×%.2f   ✦ Cast DMG: ×%.2f\n🎯 Crit Chance: %d%%   🛡 Damage Reduction: %d%%   👑 Boss DMG: ×%.2f   🏃 Move SPD: ×%.2f" % [
+		"[+] Attack DMG: ×%.2f   ! Attack SPD: ×%.2f   * Special DMG: ×%.2f   * Cast DMG: ×%.2f\n> Crit Chance: %d%%   [#] Damage Reduction: %d%%   [K] Boss DMG: ×%.2f    Move SPD: ×%.2f" % [
 			float(m.get("attack_dmg_mult", 1.0)), float(m.get("attack_speed_mult", 1.0)),
 			float(m.get("special_dmg_mult", 1.0)), float(m.get("cast_dmg_mult", 1.0)),
 			crit_pct, dr_pct, float(m.get("boss_dmg_mult", 1.0)), float(m.get("move_speed_mult", 1.0))
@@ -710,8 +710,8 @@ func open_pause_build_modal() -> void:
 	root.add_child(sp_panel)
 	var sp_v := VBoxContainer.new()
 	sp_panel.add_child(sp_v)
-	sp_v.add_child(UITheme.make_label("★ Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 14, UITheme.COL_GOLD_BRIGHT))
-	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n✦ Active Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n⚔ Active Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
+	sp_v.add_child(UITheme.make_label("* Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 14, UITheme.COL_GOLD_BRIGHT))
+	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n* Active Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n[+] Active Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
 	sp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sp_v.add_child(sp_desc)
 
@@ -732,7 +732,7 @@ func open_pause_build_modal() -> void:
 			blist.add_child(b_lbl)
 
 	if not run_ref.hobbit_blessings.is_empty() or not run_ref.shop_purchases.is_empty():
-		var extras := "🌿 Hobbit Aid: %s   |   🛒 Cart Supplies: %s" % [
+		var extras := "+ Hobbit Aid: %s   |    Cart Supplies: %s" % [
 			", ".join(run_ref.hobbit_blessings) if not run_ref.hobbit_blessings.is_empty() else "None",
 			", ".join(run_ref.shop_purchases) if not run_ref.shop_purchases.is_empty() else "None",
 		]
@@ -745,7 +745,7 @@ func open_pause_build_modal() -> void:
 	btns.add_theme_constant_override("separation", 14)
 	root.add_child(btns)
 
-	var resume_btn := UITheme.make_button("▶ Resume Run", true, Color("#4ade80"))
+	var resume_btn := UITheme.make_button("> Resume Run", true, Color("#4ade80"))
 	resume_btn.custom_minimum_size = Vector2(200.0, 40.0)
 	resume_btn.pressed.connect(func():
 		_clear_modal()
@@ -754,7 +754,7 @@ func open_pause_build_modal() -> void:
 	)
 	btns.add_child(resume_btn)
 
-	var retreat_btn := UITheme.make_button("🏰 Retreat to Rivendell (Keep Mithril)", false, Color("#f87171"))
+	var retreat_btn := UITheme.make_button(" Retreat to Rivendell (Keep Mithril)", false, Color("#f87171"))
 	retreat_btn.custom_minimum_size = Vector2(290.0, 40.0)
 	retreat_btn.pressed.connect(func():
 		if run_ref != null:
@@ -771,14 +771,14 @@ func open_summary_modal(summary: Dictionary) -> void:
 	var accent := Color("#fbbf24") if win else Color("#f87171")
 	var root := _make_modal_frame(
 		"summary",
-		"👑 VICTORY — MIDDLE-EARTH IS SAVED!" if win else "⚔ THE FELLOWSHIP FALLS — RETURN TO RIVENDELL",
+		"[K] VICTORY — MIDDLE-EARTH IS SAVED!" if win else "[+] THE FELLOWSHIP FALLS — RETURN TO RIVENDELL",
 		String(summary.get("reason", "")),
 		accent,
 		760.0
 	)
 
 	var stats_lbl := UITheme.make_label(
-		"Realm Reached: Act %d (%s)   •   Chambers Cleared: %d   •   Foes Vanquished: %d\n💎 Mithril Banked This Run: +%d   •   Total Chronicle Mithril: %d" % [
+		"Realm Reached: Act %d (%s)   •   Chambers Cleared: %d   •   Foes Vanquished: %d\nM: Mithril Banked This Run: +%d   •   Total Chronicle Mithril: %d" % [
 			int(summary.get("act_reached", 1)), String(summary.get("biome_name", "")),
 			int(summary.get("chambers_cleared", 0)), int(summary.get("kills", 0)),
 			int(summary.get("mithril_earned", 0)), int(summary.get("total_mithril", 0)),
@@ -794,17 +794,17 @@ func open_summary_modal(summary: Dictionary) -> void:
 		root.add_child(up)
 		var uv := VBoxContainer.new()
 		up.add_child(uv)
-		uv.add_child(UITheme.make_label("✦ NEW CHRONICLE UNLOCKS ✦", 14, Color("#86efac")))
+		uv.add_child(UITheme.make_label("* NEW CHRONICLE UNLOCKS *", 14, Color("#86efac")))
 		for u in unlocks:
-			uv.add_child(UITheme.make_label("★ %s" % String(u), 13, UITheme.COL_GOLD_BRIGHT))
+			uv.add_child(UITheme.make_label("* %s" % String(u), 13, UITheme.COL_GOLD_BRIGHT))
 
 	if bool(summary.get("mirror_tip", false)):
-		var tip := UITheme.make_label("💡 TIP: Visit the shimmering Mirror of Galadriel in Rivendell to spend your Mithril on permanent Hero Upgrades!", 13, UITheme.COL_MITHRIL)
+		var tip := UITheme.make_label("TIP: TIP: Visit the shimmering Mirror of Galadriel in Rivendell to spend your Mithril on permanent Hero Upgrades!", 13, UITheme.COL_MITHRIL)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		root.add_child(tip)
 
-	var ret_btn := UITheme.make_button("🏰 Return to Rivendell Courtyard", true, UITheme.COL_GOLD)
+	var ret_btn := UITheme.make_button(" Return to Rivendell Courtyard", true, UITheme.COL_GOLD)
 	ret_btn.custom_minimum_size = Vector2(300.0, 46.0)
 	ret_btn.pressed.connect(func():
 		_clear_modal()

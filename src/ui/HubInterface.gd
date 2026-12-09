@@ -90,10 +90,10 @@ func _build_hud() -> void:
 	top_btns.add_child(mithril_lbl)
 
 	for pair in [
-		["💾 Slots", Callable(self, "_on_slots_pressed")],
-		["📖 Story", Callable(self, "open_prologue_modal")],
+		[" Slots", Callable(self, "_on_slots_pressed")],
+		[" Story", Callable(self, "open_prologue_modal")],
 		["? Controls", Callable(self, "open_controls_modal")],
-		["🔊 Mute", Callable(self, "_on_mute_pressed")],
+		["SFX:ON Mute", Callable(self, "_on_mute_pressed")],
 	]:
 		var b := Button.new()
 		b.text = pair[0]
@@ -108,8 +108,8 @@ func _build_hud() -> void:
 	tr.add_child(nav_row)
 
 	for st_btn in [
-		["⚔ Council", "heroes"], ["🗡 Armory", "weapons"], ["✦ Mirror", "mirror"],
-		["💍 Ring", "one_ring"], ["📜 Codex", "codex"], ["➔ Embark", "embark"],
+		["[+] Council", "heroes"], ["/ Armory", "weapons"], ["* Mirror", "mirror"],
+		["(O) Ring", "one_ring"], [" Codex", "codex"], ["-> Embark", "embark"],
 	]:
 		var nb := Button.new()
 		nb.text = st_btn[0]
@@ -244,7 +244,7 @@ func refresh_hud() -> void:
 		sc["badge"], sc["move"], sc["attack"], sc["special"], sc["cast"], sc["dash"], sc["interact"]
 	]
 	var save := SaveManager.current_save
-	mithril_lbl.text = "◆ Mithril: %d" % int(save.get("mithril", 0))
+	mithril_lbl.text = "* Mithril: %d" % int(save.get("mithril", 0))
 	var hero := DataRegistry.get_hero(String(save["selected_hero_id"]))
 	var weapon := DataRegistry.get_weapon(String(save["selected_weapon_id"]))
 	var aff := DataRegistry.get_weapon_affinity(hero, weapon["id"])
@@ -256,7 +256,7 @@ func refresh_hud() -> void:
 	loadout_lbl.text = "%s • %s   (HP %d · %s)" % [
 		hero["name"], weapon["short_name"], int(hero["max_hp"]) + int(totals["bonus_hp"]), aff["label"]
 	]
-	special_lbl.text = "★ Signature Special (%s): %s [%s]" % [sc["special"], spec["name"], spec["style_tag"]]
+	special_lbl.text = "* Signature Special (%s): %s [%s]" % [sc["special"], spec["name"], spec["style_tag"]]
 
 	_refresh_onboarding()
 
@@ -270,7 +270,7 @@ func _refresh_onboarding() -> void:
 		return
 	onboarding_panel.visible = true
 	var t := Label.new()
-	t.text = "✦ PREPARE FOR THE QUEST"
+	t.text = "* PREPARE FOR THE QUEST"
 	t.add_theme_font_size_override("font_size", 11)
 	t.add_theme_color_override("font_color", Color("#fde047"))
 	onboarding_box.add_child(t)
@@ -283,7 +283,7 @@ func _refresh_onboarding() -> void:
 		[false, "3. Embark Through Gates", "embark"],
 	]:
 		var b := Button.new()
-		b.text = ("%s %s" % ["✓" if step[0] else "➔", step[1]])
+		b.text = ("%s %s" % ["[OK]" if step[0] else "->", step[1]])
 		b.add_theme_font_size_override("font_size", 12)
 		UITheme.style_button(b, false, Color("#4ade80") if step[0] else Color("#fde047"))
 		b.pressed.connect(func(): GameEvents.station_requested.emit(step[2]))
@@ -412,7 +412,7 @@ func open_heroes_modal() -> void:
 		var is_sel: bool = String(h["id"]) == String(save["selected_hero_id"])
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(205, 110)
-		btn.text = "%s%s\n%s\n%s" % [h["name"], " ✓" if is_sel else "", h["title"].split("•")[0].strip_edges(), "Unlocked" if is_u else "🔒 Boss Unlock"]
+		btn.text = "%s%s\n%s\n%s" % [h["name"], " [OK]" if is_sel else "", h["title"].split("•")[0].strip_edges(), "Unlocked" if is_u else "[LOCKED] Boss Unlock"]
 		UITheme.style_button(btn, is_sel, Color("#fde047") if is_sel else (Color("#64748b") if is_u else Color("#7f1d1d")))
 		btn.disabled = not is_u
 		btn.pressed.connect(func():
@@ -430,7 +430,7 @@ func open_heroes_modal() -> void:
 	modal_content.add_child(detail)
 	var d_lbl := Label.new()
 	d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d_lbl.text = "%s — %s\n✦ Passive (%s): %s\nBase HP: %d  |  Speed: %d  |  Crit: %d%%\n\n★ Active %s × %s Special: %s [%s]\n%s" % [
+	d_lbl.text = "%s — %s\n* Passive (%s): %s\nBase HP: %d  |  Speed: %d  |  Crit: %d%%\n\n* Active %s × %s Special: %s [%s]\n%s" % [
 		sel_hero["name"], sel_hero["title"], sel_hero["passive_name"], sel_hero["passive_desc"],
 		sel_hero["max_hp"], int(sel_hero["move_speed"]), int(sel_hero["crit_chance"] * 100.0),
 		sel_hero["name"], sel_weapon["short_name"], spec["name"], spec["style_tag"], spec["desc"]
@@ -474,7 +474,7 @@ func open_weapons_modal() -> void:
 		var aff := DataRegistry.get_weapon_affinity(hero, w["id"])
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(205, 86)
-		btn.text = "%s %s%s\n%s\n%s" % [w["icon"], w["short_name"], " ✓" if is_sel else "", w["category"], aff["label"] if is_u else "🔒 Boss Unlock"]
+		btn.text = "%s %s%s\n%s\n%s" % [w["icon"], w["short_name"], " [OK]" if is_sel else "", w["category"], aff["label"] if is_u else "[LOCKED] Boss Unlock"]
 		UITheme.style_button(btn, is_sel, aff["color"] if is_u else Color("#7f1d1d"))
 		btn.disabled = not is_u
 		btn.pressed.connect(func():
@@ -495,7 +495,7 @@ func open_weapons_modal() -> void:
 	modal_content.add_child(detail)
 	var d_lbl := Label.new()
 	d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d_lbl.text = "%s %s (%s)\nAttack — %s: %s\n\n★ %s × %s Signature Special — %s [%s]\n%s\n✦ Weapon Synergy (%s): %s\n\nCast — %s: %s" % [
+	d_lbl.text = "%s %s (%s)\nAttack — %s: %s\n\n* %s × %s Signature Special — %s [%s]\n%s\n* Weapon Synergy (%s): %s\n\nCast — %s: %s" % [
 		active_w["icon"], active_w["name"], active_w["category"],
 		active_w["attack_name"], active_w["attack_style"],
 		hero["name"], active_w["short_name"], spec["name"], spec["style_tag"], spec["desc"],
@@ -509,7 +509,7 @@ func open_mirror_modal() -> void:
 	var save := SaveManager.current_save
 	var hero := DataRegistry.get_hero(String(save["selected_hero_id"]))
 	var totals := DataRegistry.get_hero_mirror_totals(hero["id"])
-	_open_modal_base("mirror", "RIVENDELL • MIRROR OF GALADRIEL", "%s's Permanent Blessings  (◆ %d Mithril · %d/%d Ranks)" % [hero["name"], int(save["mithril"]), totals["total_ranks"], totals["max_ranks"]])
+	_open_modal_base("mirror", "RIVENDELL • MIRROR OF GALADRIEL", "%s's Permanent Blessings  (* %d Mithril · %d/%d Ranks)" % [hero["name"], int(save["mithril"]), totals["total_ranks"], totals["max_ranks"]])
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -546,13 +546,13 @@ func open_mirror_modal() -> void:
 			elif r == 0:
 				rl.text = "  • %s: %s at Rank 1" % [row["label"], row["next_text"]]
 			else:
-				rl.text = "  • %s: %s ➔ %s (%s)" % [row["label"], row["curr_text"], row["next_text"], row["delta_text"]]
+				rl.text = "  • %s: %s -> %s (%s)" % [row["label"], row["curr_text"], row["next_text"], row["delta_text"]]
 			rl.add_theme_font_size_override("font_size", 12.5)
 			rl.add_theme_color_override("font_color", Color("#86efac") if not maxed else Color("#fde047"))
 			vb.add_child(rl)
 
 		var buy_btn := Button.new()
-		buy_btn.text = "✓ MAXED" if maxed else ("UPGRADE ◆ %d Mithril" % cost if can_buy else "NEED ◆ %d Mithril" % cost)
+		buy_btn.text = "[OK] MAXED" if maxed else ("UPGRADE * %d Mithril" % cost if can_buy else "NEED * %d Mithril" % cost)
 		UITheme.style_button(buy_btn, can_buy)
 		buy_btn.disabled = not can_buy
 		buy_btn.pressed.connect(func():
@@ -569,7 +569,7 @@ func open_one_ring_modal() -> void:
 	_open_modal_base("one_ring", "RIVENDELL • PEDESTAL OF THE ONE RING", "The Ruling Ring of Sauron")
 	var l := Label.new()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.text = "“One Ring to rule them all, One Ring to find them…”\n\nSlipping on the One Ring in combat draws you into the Unseen World (custom spectral GLSL shader!) for 6 seconds: enemies lose sight of you and all strikes deal +120%% guaranteed Critical damage while draining your life force.\n\nStatus: %s" % ("UNLOCKED" if save.get("one_ring_unlocked", false) else "🔒 SEALED — Vanquish Sauron in Mordor (Act IV) to claim The One Ring.")
+	l.text = "“One Ring to rule them all, One Ring to find them…”\n\nSlipping on the One Ring in combat draws you into the Unseen World (custom spectral GLSL shader!) for 6 seconds: enemies lose sight of you and all strikes deal +120%% guaranteed Critical damage while draining your life force.\n\nStatus: %s" % ("UNLOCKED" if save.get("one_ring_unlocked", false) else "[LOCKED] SEALED — Vanquish Sauron in Mordor (Act IV) to claim The One Ring.")
 	modal_content.add_child(l)
 
 
@@ -590,7 +590,7 @@ func open_codex_modal() -> void:
 		if not seen:
 			l.text = "%s Guardian: ???  [UNSEEN]\nAn unknown guardian awaits beyond %s. Confront this foe in battle to uncover its Chronicle entry without spoilers." % [entry["act"], entry["realm"]]
 		else:
-			l.text = "%s Boss: %s  [%s]\n%s\n%s" % [entry["act"], entry["title"], "✓ VANQUISHED" if defeated else "ENCOUNTERED", entry["desc"], entry["rewards"]]
+			l.text = "%s Boss: %s  [%s]\n%s\n%s" % [entry["act"], entry["title"], "[OK] VANQUISHED" if defeated else "ENCOUNTERED", entry["desc"], entry["rewards"]]
 		card.add_child(l)
 
 

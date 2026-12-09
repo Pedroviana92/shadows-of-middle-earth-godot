@@ -101,7 +101,7 @@ func take_damage(raw_dmg: float, _src_pos: Vector2 = Vector2.ZERO, _attacker: No
 	hit_flash = 1.0
 	if shout_timer <= 0.0:
 		shout_timer = 3.5
-		GameEvents.toast_requested.emit("⚠ %s is under attack! Peel the foes away!" % display_name, Color("#f87171"))
+		GameEvents.toast_requested.emit("(!) %s is under attack! Peel the foes away!" % display_name, Color("#f87171"))
 	if vfx_layer != null:
 		vfx_layer.spawn_damage_number(global_position + Vector2(0.0, -28.0), int(round(dmg)), false, Color("#fca5a5"))
 	if hp <= 0.0:

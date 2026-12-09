@@ -167,12 +167,12 @@ func _build_mallorn_trees_and_braziers() -> void:
 
 func _build_stations() -> void:
 	stations = [
-		{"id": "heroes", "label": "Fellowship Council", "action": "Choose Your Hero", "pos": Vector2(-365, -25), "color": Color("#fde047"), "icon": "⚔"},
-		{"id": "weapons", "label": "Armory of Rivendell", "action": "Choose Your Weapon (14 Arms)", "pos": Vector2(365, -25), "color": Color("#86efac"), "icon": "🗡"},
-		{"id": "mirror", "label": "Mirror of Galadriel", "action": "Permanent Hero Skills", "pos": Vector2(-285, 240), "color": Color("#7dd3fc"), "icon": "✦"},
-		{"id": "one_ring", "label": "Pedestal of the One Ring", "action": "Inspect The Ruling Ring", "pos": Vector2(285, 240), "color": Color("#fbbf24"), "icon": "💍"},
-		{"id": "codex", "label": "Elrond's Chronicle", "action": "Bestiary & Story Lore", "pos": Vector2(0, 290), "color": Color("#f472b6"), "icon": "📜"},
-		{"id": "embark", "label": "Gates of Rivendell", "action": "Embark Into Middle-earth", "pos": Vector2(0, -325), "color": Color("#f97316"), "icon": "➔"},
+		{"id": "heroes", "label": "Fellowship Council", "action": "Choose Your Hero", "pos": Vector2(-365, -25), "color": Color("#fde047"), "icon": "[+]"},
+		{"id": "weapons", "label": "Armory of Rivendell", "action": "Choose Your Weapon (14 Arms)", "pos": Vector2(365, -25), "color": Color("#86efac"), "icon": "/"},
+		{"id": "mirror", "label": "Mirror of Galadriel", "action": "Permanent Hero Skills", "pos": Vector2(-285, 240), "color": Color("#7dd3fc"), "icon": "*"},
+		{"id": "one_ring", "label": "Pedestal of the One Ring", "action": "Inspect The Ruling Ring", "pos": Vector2(285, 240), "color": Color("#fbbf24"), "icon": "(O)"},
+		{"id": "codex", "label": "Elrond's Chronicle", "action": "Bestiary & Story Lore", "pos": Vector2(0, 290), "color": Color("#f472b6"), "icon": ""},
+		{"id": "embark", "label": "Gates of Rivendell", "action": "Embark Into Middle-earth", "pos": Vector2(0, -325), "color": Color("#f97316"), "icon": "->"},
 	]
 
 	var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png")

@@ -112,7 +112,7 @@ func _physics_process(delta: float) -> void:
 		elif boss_id == "sauron" and phase >= 2 and ring_cooldown <= 0.0 and invisible_timer <= 0.0:
 			invisible_timer = 3.2
 			ring_cooldown = 12.0
-			GameEvents.toast_requested.emit("👁 SAURON SLIPS ON THE ONE RING — WATCH THE SHIMMER!", Color("#ff491c"))
+			GameEvents.toast_requested.emit(" SAURON SLIPS ON THE ONE RING — WATCH THE SHIMMER!", Color("#ff491c"))
 			if vfx_layer != null:
 				vfx_layer.spawn_ring(global_position, 145.0, Color("#fbbf24"), 5.0, 0.45)
 
@@ -169,16 +169,16 @@ func _on_phase_change(new_phase: int) -> void:
 		var offset := Vector2(180.0 if split_count == 1 else -180.0, randf_range(-110.0, 110.0))
 		var clone_pos := (global_position + offset).clamp(-arena_half + Vector2(100.0, 100.0), arena_half - Vector2(100.0, 100.0))
 		clone_requested.emit(self, clone_pos, hp)
-		GameEvents.toast_requested.emit("👻 THE NAZGÛL SPLITS! Find which Ringwraith is real!", Color("#5eead4"))
+		GameEvents.toast_requested.emit(" THE NAZGÛL SPLITS! Find which Ringwraith is real!", Color("#5eead4"))
 	elif boss_id == "saruman" and barrier_triggers < 2:
 		barrier_triggers += 1
 		shield_immune = true
 		minions_requested.emit(["uruk_hai", "uruk_crossbow", "dunland_pyromancer"] if new_phase >= 3 else ["uruk_hai", "uruk_hai"], false)
-		GameEvents.toast_requested.emit("🛡 SARUMAN RAISES ORTHANC BARRIER — Slay his Uruk-hai guards!", Color("#ffae52"))
+		GameEvents.toast_requested.emit("[#] SARUMAN RAISES ORTHANC BARRIER — Slay his Uruk-hai guards!", Color("#ffae52"))
 	elif boss_id == "boromir":
-		GameEvents.toast_requested.emit("⚔ BOROMIR ENRAGES! Keep him away from Frodo & Sam!", Color("#fbbf24"))
+		GameEvents.toast_requested.emit("[+] BOROMIR ENRAGES! Keep him away from Frodo & Sam!", Color("#fbbf24"))
 	elif boss_id == "sauron":
-		GameEvents.toast_requested.emit("🔥 SAURON PHASE %d — THE EYE OF MORDOR BLAZES!" % new_phase, Color("#ff491c"))
+		GameEvents.toast_requested.emit("* SAURON PHASE %d — THE EYE OF MORDOR BLAZES!" % new_phase, Color("#ff491c"))
 
 
 func _pick_target() -> Node2D:

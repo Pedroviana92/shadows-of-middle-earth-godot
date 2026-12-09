@@ -55,25 +55,25 @@ func get_scheme() -> Dictionary:
 		return {
 			"mode": "ps5",
 			"is_controller": true,
-			"badge": "🎮 PS5 DualSense",
+			"badge": "PAD PS5 DualSense",
 			"move": "L-Stick",
 			"aim": "R-Stick",
 			"attack": "□ / R2",
 			"charge": "Hold □ / R2",
 			"special": "△",
 			"cast": "○",
-			"dash": "✕ / L1",
+			"dash": " / L1",
 			"interact": "R1",
 			"ring": "L2",
 			"pause": "Options",
-			"confirm": "✕",
+			"confirm": "",
 			"back": "○",
 		}
 	if current_mode == "xbox":
 		return {
 			"mode": "xbox",
 			"is_controller": true,
-			"badge": "🎮 Controller",
+			"badge": "PAD Controller",
 			"move": "L-Stick",
 			"aim": "R-Stick",
 			"attack": "X / RT",
@@ -90,7 +90,7 @@ func get_scheme() -> Dictionary:
 	return {
 		"mode": "keyboard",
 		"is_controller": false,
-		"badge": "⌨ Keyboard & Mouse",
+		"badge": "KB Keyboard & Mouse",
 		"move": "WASD",
 		"aim": "Mouse",
 		"attack": "LMB / J",

@@ -33,7 +33,7 @@ func _ready() -> void:
 	add_child(sprite)
 
 	var lbl := Label.new()
-	lbl.text = "⚔ Training Dummy"
+	lbl.text = "[+] Training Dummy"
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.position = Vector2(-72, -112)
 	lbl.custom_minimum_size = Vector2(144, 20)

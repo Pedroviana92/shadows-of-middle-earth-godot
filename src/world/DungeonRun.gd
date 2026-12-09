@@ -175,7 +175,7 @@ func _process(delta: float) -> void:
 			if is_instance_valid(b) and b.boss_id == "saruman" and b.shield_immune:
 				if active_enemies.is_empty():
 					b.shield_immune = false
-					GameEvents.toast_requested.emit("⚡ ORTHANC BARRIER SHATTERED — Strike Saruman now!", Color("#fde047"))
+					GameEvents.toast_requested.emit("! ORTHANC BARRIER SHATTERED — Strike Saruman now!", Color("#fde047"))
 					vfx_layer.spawn_ring(b.global_position, 175.0, Color("#fde047"), 6.0, 0.45)
 
 	queue_redraw()
@@ -443,7 +443,7 @@ func _spawn_next_wave() -> void:
 	for eid in wave_ids:
 		_spawn_enemy(String(eid), _pick_safe_spawn_pos(), act_scale, false)
 	if current_wave_idx > 1:
-		GameEvents.toast_requested.emit("⚔ Wave %d / %d incoming!" % [current_wave_idx, total_waves], current_biome.get("brazier", Color("#fbbf24")))
+		GameEvents.toast_requested.emit("[+] Wave %d / %d incoming!" % [current_wave_idx, total_waves], current_biome.get("brazier", Color("#fbbf24")))
 
 
 func _spawn_enemy(eid: String, pos: Vector2, act_scale: float, hunt_allies: bool) -> Node2D:
@@ -476,7 +476,7 @@ func _spawn_miniboss() -> void:
 	entities_root.add_child(unit)
 	active_enemies.append(unit)
 	SaveManager.record_encounter("mini_bosses", String(mb_def["id"]))
-	GameEvents.toast_requested.emit("👑 ELITE MINI-BOSS: %s!" % String(mb_def["name"]), Color("#fbbf24"))
+	GameEvents.toast_requested.emit("[K] ELITE MINI-BOSS: %s!" % String(mb_def["name"]), Color("#fbbf24"))
 
 
 func _spawn_act_boss(boss_id: String) -> void:
@@ -548,12 +548,12 @@ func _on_enemy_died(unit: Node2D, g_drop: int, m_drop: int, is_mini: bool) -> vo
 	if m_drop > 0:
 		_spawn_pickup(unit.global_position + Vector2(18.0, -10.0), "mithril", m_drop)
 	if is_mini:
-		GameEvents.toast_requested.emit("👑 Mini-Boss Vanquished! +%dg & +%d Mithril!" % [g_drop, m_drop], Color("#fbbf24"))
+		GameEvents.toast_requested.emit("[K] Mini-Boss Vanquished! +%dg & +%d Mithril!" % [g_drop, m_drop], Color("#fbbf24"))
 
 
 func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 	if boss_node.is_clone:
-		GameEvents.toast_requested.emit("💨 That Ringwraith was a phantom illusion! Keep hunting the true Nazgûl!", Color("#5eead4"))
+		GameEvents.toast_requested.emit("~ That Ringwraith was a phantom illusion! Keep hunting the true Nazgûl!", Color("#5eead4"))
 		return
 
 	# True Boss Defeated! Clear remaining clones & minions
@@ -609,7 +609,7 @@ func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 		var giver: Dictionary = RunCatalog.BOON_GIVERS[randi() % RunCatalog.BOON_GIVERS.size()]
 		room_pedestal = {"kind": "boon", "pos": Vector2(0.0, -40.0), "giver": giver, "label": "Claim %s's Victory Boon" % String(giver["name"]), "color": giver["color"]}
 		_spawn_exit_doors()
-		GameEvents.toast_requested.emit("🏆 %s VANQUISHED! +%d Mithril & +%dg!" % [String(def.get("name", "Boss")), m_gain, g_gain], Color("#fbbf24"))
+		GameEvents.toast_requested.emit("* %s VANQUISHED! +%d Mithril & +%dg!" % [String(def.get("name", "Boss")), m_gain, g_gain], Color("#fbbf24"))
 
 
 func _on_hobbit_ally_fell(_ally_id: String, ally_name: String) -> void:
@@ -625,7 +625,7 @@ func _on_hero_died() -> void:
 
 
 func _on_ring_toggled(active: bool) -> void:
-	GameEvents.toast_requested.emit("💍 THE ONE RING ACTIVE — Unseen Power!" if active else "💍 The One Ring fades back to shadow.", Color("#fbbf24"))
+	GameEvents.toast_requested.emit("(O) THE ONE RING ACTIVE — Unseen Power!" if active else "(O) The One Ring fades back to shadow.", Color("#fbbf24"))
 
 
 func _on_combat_room_cleared() -> void:
@@ -644,7 +644,7 @@ func _on_combat_room_cleared() -> void:
 		"color": giver["color"],
 	}
 	_spawn_exit_doors()
-	GameEvents.toast_requested.emit("✦ Chamber Cleared! +%d Mithril — Claim your Valar Boon or choose the next door!" % room_mithril, Color("#fde047"))
+	GameEvents.toast_requested.emit("* Chamber Cleared! +%d Mithril — Claim your Valar Boon or choose the next door!" % room_mithril, Color("#fde047"))
 
 
 func _spawn_exit_doors() -> void:
@@ -780,17 +780,17 @@ func trigger_nearby_interaction() -> void:
 			var amt := 28 + act_index * 12
 			gold += amt
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
-			GameEvents.toast_requested.emit("🪙 Dwarven Chest opened: +%d Gold!" % amt, Color("#fbbf24"))
+			GameEvents.toast_requested.emit("G: Dwarven Chest opened: +%d Gold!" % amt, Color("#fbbf24"))
 		elif ctype == "lembas_cache":
 			var heal_amt := 36
 			hero.hp = mini(hero.max_hp, hero.hp + heal_amt)
 			AudioManager.play_sfx("heal", 0.05, -5.0)
-			GameEvents.toast_requested.emit("🌿 Lembas Cache: Restored +%d HP!" % heal_amt, Color("#4ade80"))
+			GameEvents.toast_requested.emit("+ Lembas Cache: Restored +%d HP!" % heal_amt, Color("#4ade80"))
 		elif ctype == "mithril_cache":
 			var m_amt := 7 + act_index * 2
 			mithril_earned += m_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
-			GameEvents.toast_requested.emit("💎 Mithril Vein mined: +%d Mithril!" % m_amt, Color("#7dd3fc"))
+			GameEvents.toast_requested.emit("M: Mithril Vein mined: +%d Mithril!" % m_amt, Color("#7dd3fc"))
 	elif ptype == "door":
 		AudioManager.play_sfx("door_open", 0.05, -5.0)
 		var next_act := int(data["target_act"])
@@ -813,7 +813,7 @@ func apply_selected_boon(choice: Dictionary) -> void:
 	boon_claimed = true
 	room_pedestal = {}
 	AudioManager.play_sfx("boon", 0.04, -4.0)
-	GameEvents.toast_requested.emit("✦ Blessing Acquired: %s!" % String(choice["name"]), choice.get("rarity", {}).get("color", Color("#fbbf24")))
+	GameEvents.toast_requested.emit("* Blessing Acquired: %s!" % String(choice["name"]), choice.get("rarity", {}).get("color", Color("#fbbf24")))
 	set_run_paused(false)
 
 
@@ -854,7 +854,7 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 	hobbit_claimed = true
 	room_pedestal = {}
 	AudioManager.play_sfx("heal", 0.05, -4.0)
-	GameEvents.toast_requested.emit("🌿 Received %s!" % String(offer["name"]), Color("#86efac"))
+	GameEvents.toast_requested.emit("+ Received %s!" % String(offer["name"]), Color("#86efac"))
 	set_run_paused(false)
 
 
@@ -883,7 +883,7 @@ func buy_shop_item(item: Dictionary) -> bool:
 			hero.mods["boss_dmg_mult"] = float(hero.mods["boss_dmg_mult"]) + 0.20
 	shop_purchases.append("%s (%dg)" % [String(item["name"]), cost])
 	AudioManager.play_sfx("pickup", 0.05, -4.0)
-	GameEvents.toast_requested.emit("🛒 Purchased %s!" % String(item["name"]), Color("#fbbf24"))
+	GameEvents.toast_requested.emit(" Purchased %s!" % String(item["name"]), Color("#fbbf24"))
 	return true
 
 
