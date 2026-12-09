@@ -152,6 +152,24 @@ func _process(delta: float) -> void:
 		flash_rect.visible = flash_alpha > 0.01
 
 
+func _input(event: InputEvent) -> void:
+	if not modal_backdrop.visible:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		if current_modal_kind == "pause" and run_ref != null and not run_ref.run_over:
+			_clear_modal()
+			run_ref.set_run_paused(false)
+			get_viewport().set_input_as_handled()
+		elif current_modal_kind == "shop" and run_ref != null and not run_ref.run_over:
+			_clear_modal()
+			run_ref.set_run_paused(false)
+			get_viewport().set_input_as_handled()
+		elif current_modal_kind == "power_swap" and run_ref != null and not run_ref.run_over:
+			_clear_modal()
+			run_ref.resolve_cast_power_choice(false, {})
+			get_viewport().set_input_as_handled()
+
+
 func trigger_damage_flash(color: Color, intensity: float = 0.55) -> void:
 	if flash_rect == null:
 		return
@@ -486,26 +504,29 @@ func _refresh_live_hud() -> void:
 	hp_lbl.text = "%d / %d" % [int(hero.hp), int(hero.max_hp)]
 	shield_lbl.text = ("[#] +%d" % int(hero.shield)) if hero.shield > 0 else ""
 
+	var sc := InputDeviceManager.get_scheme()
 	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
 	var da_txt := "READY" if hero.dash_cd <= 0.0 else "%.1fs" % hero.dash_cd
-	slot_spec_lbl.text = "[RMB] Spec\n%s" % sp_txt
+	slot_atk_lbl.text = "[%s] Attack" % String(sc.get("attack_short", "LMB"))
+	slot_spec_lbl.text = "[%s] Spec\n%s" % [String(sc.get("special_short", "RMB")), sp_txt]
 	slot_spec_lbl.add_theme_color_override("font_color", Color("#fde047") if hero.special_cd <= 0.0 else Color("#94a3b8"))
 	var eq_pow: Dictionary = hero.equipped_cast_power
+	var c_key := String(sc.get("cast_short", "Q"))
 	if eq_pow.is_empty():
-		slot_cast_lbl.text = "[Q] Power\nFind in Room"
+		slot_cast_lbl.text = "[%s] Power\nFind in Room" % c_key
 		slot_cast_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
 	else:
 		var p_short := String(eq_pow.get("short_name", "Power"))
 		var p_cd := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
 		var p_col: Color = eq_pow.get("color", Color("#7dd3fc"))
-		slot_cast_lbl.text = "[Q] %s\n%s" % [p_short, p_cd]
+		slot_cast_lbl.text = "[%s] %s\n%s" % [c_key, p_short, p_cd]
 		slot_cast_lbl.add_theme_color_override("font_color", p_col if hero.cast_cd <= 0.0 else Color("#94a3b8"))
-	slot_dash_lbl.text = "[SPC] Dash\n%s" % da_txt
+	slot_dash_lbl.text = "[%s] Dash\n%s" % [String(sc.get("dash_short", "SPC")), da_txt]
 	slot_dash_lbl.add_theme_color_override("font_color", Color("#86efac") if hero.dash_cd <= 0.0 else Color("#94a3b8"))
 	var ring_on := bool(SaveManager.current_save.get("one_ring_unlocked", false)) and bool(SaveManager.current_save.get("equip_one_ring", false))
 	slot_ring_panel.visible = ring_on
 	if ring_on:
-		slot_ring_lbl.text = "[R] Ring\n%s" % ("ACTIVE" if hero.ring_active else ("READY" if hero.ring_cd <= 0.0 else "%.0fs" % hero.ring_cd))
+		slot_ring_lbl.text = "[%s] Ring\n%s" % [String(sc.get("ring_short", "R")), "ACTIVE" if hero.ring_active else ("READY" if hero.ring_cd <= 0.0 else "%.0fs" % hero.ring_cd)]
 
 	# Rebuild Boon Pills cleanly only when count changes
 	if boons_row.get_child_count() != run_ref.active_boons.size():
@@ -816,6 +837,7 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 		], 11.5, UITheme.COL_MUTED)
 		slot_bar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		root.add_child(slot_bar)
+	UITheme.focus_first_button(scrolls_row)
 
 
 # ==============================================================================
@@ -928,6 +950,7 @@ func open_power_swap_modal(new_power: Dictionary, current_power: Dictionary, sou
 			run_ref.resolve_cast_power_choice(true, cap_pow)
 	)
 	btn_row.add_child(equip_btn)
+	equip_btn.call_deferred("grab_focus")
 
 
 # ==============================================================================
@@ -973,6 +996,7 @@ func open_hobbit_modal(hobbit: Dictionary) -> void:
 				run_ref.apply_hobbit_offer(captured_offer)
 		)
 		cv.add_child(btn)
+	UITheme.focus_first_button(cards)
 
 
 # ==============================================================================
@@ -1031,6 +1055,7 @@ func open_shop_modal(act_idx: int) -> void:
 	var foot := CenterContainer.new()
 	foot.add_child(close_btn)
 	root.add_child(foot)
+	UITheme.focus_first_button(root)
 
 
 # ==============================================================================
@@ -1171,6 +1196,7 @@ func open_pause_build_modal() -> void:
 			run_ref.retreat_to_rivendell()
 	)
 	btns.add_child(retreat_btn)
+	resume_btn.call_deferred("grab_focus")
 
 
 # ==============================================================================
@@ -1222,4 +1248,5 @@ func open_summary_modal(summary: Dictionary) -> void:
 	)
 	var foot := CenterContainer.new()
 	foot.add_child(ret_btn)
+	ret_btn.call_deferred("grab_focus")
 	root.add_child(foot)

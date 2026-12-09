@@ -83,11 +83,19 @@ func _build_ui() -> void:
 	vb.add_child(slots_row)
 
 	var foot := Label.new()
-	foot.text = " Progress saves automatically (3 independent Chronicles) • Keyboard + Mouse or PS5 DualSense / Xbox supported"
+	foot.text = "Progress saves automatically (3 independent Chronicles) • Full Keyboard + Mouse, PlayStation (PS4/PS5) & Xbox Controller support"
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	foot.add_theme_font_size_override("font_size", 12)
 	foot.add_theme_color_override("font_color", Color("#94a3b8"))
 	vb.add_child(foot)
+
+
+func _input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_action_pressed("pause"):
+		open_controls_requested.emit()
+		get_viewport().set_input_as_handled()
 
 
 func refresh() -> void:
@@ -200,3 +208,5 @@ func refresh() -> void:
 					refresh()
 			)
 			act_row.add_child(del_btn)
+
+	UITheme.focus_first_button(slots_row)

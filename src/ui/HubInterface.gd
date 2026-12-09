@@ -232,9 +232,62 @@ func _process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if modal_backdrop.visible and event.is_action_pressed("pause"):
-		close_modal()
+	if modal_backdrop.visible:
+		if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+			close_modal()
+			get_viewport().set_input_as_handled()
+			return
+		if active_modal == "weapons":
+			if event.is_action_pressed("ui_tab_next"):
+				_cycle_weapon_group(1)
+				get_viewport().set_input_as_handled()
+				return
+			elif event.is_action_pressed("ui_tab_prev"):
+				_cycle_weapon_group(-1)
+				get_viewport().set_input_as_handled()
+				return
+		elif active_modal == "mirror":
+			if event.is_action_pressed("ui_tab_next"):
+				_cycle_mirror_hero(1)
+				get_viewport().set_input_as_handled()
+				return
+			elif event.is_action_pressed("ui_tab_prev"):
+				_cycle_mirror_hero(-1)
+				get_viewport().set_input_as_handled()
+				return
+	elif visible and event.is_action_pressed("pause"):
+		open_controls_modal()
 		get_viewport().set_input_as_handled()
+
+
+func _cycle_weapon_group(step: int) -> void:
+	var idx := 0
+	for i in range(DataRegistry.WEAPON_GROUPS.size()):
+		if String(DataRegistry.WEAPON_GROUPS[i]["id"]) == active_weapon_group:
+			idx = i
+			break
+	idx = posmod(idx + step, DataRegistry.WEAPON_GROUPS.size())
+	active_weapon_group = String(DataRegistry.WEAPON_GROUPS[idx]["id"])
+	AudioManager.play_sfx("ui_click")
+	open_weapons_modal()
+
+
+func _cycle_mirror_hero(step: int) -> void:
+	var save := SaveManager.current_save
+	var cur_id := String(save.get("selected_hero_id", "aragorn"))
+	var idx := 0
+	for i in range(DataRegistry.HEROES.size()):
+		if String(DataRegistry.HEROES[i]["id"]) == cur_id:
+			idx = i
+			break
+	idx = posmod(idx + step, DataRegistry.HEROES.size())
+	var next_id := String(DataRegistry.HEROES[idx]["id"])
+	save["selected_hero_id"] = next_id
+	SaveManager.persist()
+	if next_id in save.get("unlocked_heroes", []):
+		GameEvents.loadout_changed.emit(next_id, String(save["selected_weapon_id"]))
+	AudioManager.play_sfx("ui_click")
+	open_mirror_modal()
 
 
 func refresh_hud() -> void:
@@ -483,6 +536,7 @@ func open_heroes_modal() -> void:
 		grid.add_child(btn)
 
 	show_hero_info.call(DataRegistry.get_hero(String(save["selected_hero_id"])))
+	UITheme.focus_first_button(grid)
 
 
 func open_weapons_modal() -> void:
@@ -663,6 +717,7 @@ func open_weapons_modal() -> void:
 		grid.add_child(btn)
 
 	show_weapon_info.call(DataRegistry.get_weapon(String(save["selected_weapon_id"])))
+	UITheme.focus_first_button(grid)
 
 
 func open_mirror_modal() -> void:
@@ -818,6 +873,8 @@ func open_mirror_modal() -> void:
 		)
 		vb.add_child(buy_btn)
 
+	UITheme.focus_first_button(modal_content)
+
 
 func open_one_ring_modal() -> void:
 	var save := SaveManager.current_save
@@ -877,6 +934,7 @@ func open_codex_modal() -> void:
 
 	if not DataRegistry.BOSS_CATALOG.is_empty():
 		show_entry.call(DataRegistry.BOSS_CATALOG[0])
+	UITheme.focus_first_button(left)
 
 
 func open_prologue_modal() -> void:
@@ -885,14 +943,112 @@ func open_prologue_modal() -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.text = "Three thousand years after Isildur cut the One Ring from the Dark Lord's hand, Sauron stirs once more behind the Black Gate of Mordor.\n\nYour Quest: From the sanctuary of Rivendell, embark across four perilous realms — Mines of Moria & Amon Hen, Weathertop, Isengard, and Mount Doom — to halt Sauron's return.\n\nBefore You Embark:\n  1. Walk West to the Fellowship Council to choose your Hero.\n  2. Walk East to the Armory to choose your Weapon and test your Hero × Weapon Signature Special on the Orc Training Dummy!\n  3. Walk North to the Gates of Rivendell to embark."
 	modal_content.add_child(l)
+	UITheme.focus_first_button(modal_content)
 
 
 func open_controls_modal() -> void:
 	var sc := InputDeviceManager.get_scheme()
-	_open_modal_base("controls", "ADAPTIVE COMMANDS • %s" % sc["badge"], "Controls & Combat Guide")
-	var l := Label.new()
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.text = "Active Input Mode: %s (auto-switches live when pressing Keyboard/Mouse or PS5 DualSense / Xbox Controller!)\n\n• Move: %s\n• Aim: %s\n• Primary Attack / Hold to Charge: %s / %s\n• Hero × Weapon Signature Special: %s\n• Arcane Cast: %s\n• Dash / Dodge: %s\n• Interact at Stations & Doors: %s\n• The One Ring: %s\n• Pause / Build Inspector: %s" % [
-		sc["badge"], sc["move"], sc["aim"], sc["attack"], sc["charge"], sc["special"], sc["cast"], sc["dash"], sc["interact"], sc["ring"], sc["pause"]
+	_open_modal_base("controls", "ADAPTIVE COMMANDS • %s" % sc["badge"], "Controls, PlayStation & Xbox Controller Guide")
+
+	var status_p := PanelContainer.new()
+	status_p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.14, 0.94), Color("#7dd3fc", 0.65), 1, 8, 10))
+	modal_content.add_child(status_p)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 6)
+	status_p.add_child(sv)
+	var pad_lbl := UITheme.make_label("Active Prompt Style: %s   |   Connected Gamepads: %s" % [sc["badge"], InputDeviceManager.get_connected_pads_summary()], 12, Color("#7dd3fc"))
+	pad_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sv.add_child(pad_lbl)
+
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	sv.add_child(mode_row)
+	mode_row.add_child(UITheme.make_label("Prompt Style:", 11.5, UITheme.COL_MUTED))
+	for pair in [["Auto-Detect", ""], ["KB & Mouse", "keyboard"], ["PlayStation (PS4/PS5)", "ps5"], ["Xbox (One/Series)", "xbox"]]:
+		var m_lbl: String = pair[0]
+		var m_val: String = pair[1]
+		var is_active: bool = (InputDeviceManager._manual_override == m_val)
+		var mb := UITheme.make_button(m_lbl, is_active, Color("#fde047") if is_active else Color("#64748b"))
+		mb.add_theme_font_size_override("font_size", 11)
+		mb.pressed.connect(func():
+			InputDeviceManager.set_prompt_override(m_val)
+			AudioManager.play_sfx("ui_click")
+			open_controls_modal()
+		)
+		mode_row.add_child(mb)
+
+	# 3-Column Comparison Grid: Keyboard & Mouse | PlayStation (DualSense / DualShock) | Xbox (One / Series)
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 12)
+	modal_content.add_child(cols)
+
+	var specs: Array[Dictionary] = [
+		{
+			"title": "Keyboard & Mouse",
+			"color": Color("#fde047"),
+			"active": sc["mode"] == "keyboard",
+			"lines": [
+				"Move:  WASD / Arrow Keys",
+				"Aim:  Mouse Cursor",
+				"Attack / Charge:  LMB / J  (Hold to Charge)",
+				"Signature Special:  RMB / K",
+				"Middle-earth Power:  Q",
+				"Dash / Dodge:  SPACE",
+				"Interact / Door / Chest:  E",
+				"The One Ring:  R",
+				"Pause / Build Inspector:  ESC / TAB",
+				"Menu Confirm / Back:  Click / ESC",
+			],
+		},
+		{
+			"title": "PlayStation (PS5 / PS4)",
+			"color": Color("#60a5fa"),
+			"active": sc["mode"] == "ps5",
+			"lines": [
+				"Move:  Left Stick or D-Pad",
+				"Aim:  Right Stick (with subtle Aim Assist)",
+				"Attack / Charge:  Square or R2 (Hold)",
+				"Signature Special:  Triangle",
+				"Middle-earth Power:  Circle",
+				"Dash / Dodge:  Cross or L1",
+				"Interact / Door / Chest:  R1",
+				"The One Ring:  L2",
+				"Pause / Build:  Options / Share-Create",
+				"Menus:  D-Pad/Stick • Cross OK • Circle Back • L1/R1 Tabs",
+			],
+		},
+		{
+			"title": "Xbox (One / Series X|S)",
+			"color": Color("#4ade80"),
+			"active": sc["mode"] == "xbox",
+			"lines": [
+				"Move:  Left Stick or D-Pad",
+				"Aim:  Right Stick (with subtle Aim Assist)",
+				"Attack / Charge:  X or RT (Hold)",
+				"Signature Special:  Y",
+				"Middle-earth Power:  B",
+				"Dash / Dodge:  A or LB",
+				"Interact / Door / Chest:  RB",
+				"The One Ring:  LT",
+				"Pause / Build:  Menu / View",
+				"Menus:  D-Pad/Stick • A OK • B Back • LB/RB Tabs",
+			],
+		},
 	]
-	modal_content.add_child(l)
+	for sp in specs:
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var col_c: Color = sp["color"]
+		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.08, 0.14, 0.95), col_c if bool(sp["active"]) else Color(col_c.r, col_c.g, col_c.b, 0.45), 2 if bool(sp["active"]) else 1, 8, 12))
+		cols.add_child(card)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 5)
+		card.add_child(cv)
+		cv.add_child(UITheme.make_tolkien_label(String(sp["title"]) + (" [ACTIVE]" if bool(sp["active"]) else ""), 14, col_c, false))
+		for ln in sp["lines"]:
+			var ll := UITheme.make_label("• " + String(ln), 11.5, UITheme.COL_TEXT)
+			ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cv.add_child(ll)
+
+	UITheme.focus_first_button(modal_content)

@@ -160,12 +160,41 @@ static func style_button(btn: Button, primary: bool = false, border_col: Color =
 		Color("#fff3b0") if primary else Color("#fde047"),
 		6, 10
 	)
+	var focus_sb := make_panel(
+		Color("#e0aa3e") if primary else Color(0.18, 0.22, 0.34, 0.98),
+		Color("#fff7cc") if primary else Color("#fde047"),
+		6, 10
+	)
+	focus_sb.set_border_width_all(3)
 	var disabled_sb := make_panel(Color(0.07, 0.08, 0.12, 0.65), Color(0.3, 0.34, 0.42, 0.35), 6, 10)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", hover)
+	btn.add_theme_stylebox_override("focus", focus_sb)
 	btn.add_theme_stylebox_override("disabled", disabled_sb)
 	btn.add_theme_color_override("font_color", Color("#140f06") if primary else Color("#f1f5f9"))
 	btn.add_theme_color_override("font_hover_color", Color("#140f06") if primary else Color("#fde047"))
+	btn.add_theme_color_override("font_focus_color", Color("#140f06") if primary else Color("#fef08a"))
 	btn.add_theme_color_override("font_disabled_color", Color("#64748b"))
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+static func focus_first_button(root_node: Node) -> Button:
+	var btn := _find_first_focusable_button(root_node)
+	if btn != null and btn.is_inside_tree():
+		btn.call_deferred("grab_focus")
+	return btn
+
+
+static func _find_first_focusable_button(node: Node) -> Button:
+	if node == null:
+		return null
+	if node is Button:
+		var b: Button = node
+		if b.visible and not b.disabled and b.focus_mode != Control.FOCUS_NONE:
+			return b
+	for child in node.get_children():
+		var found := _find_first_focusable_button(child)
+		if found != null:
+			return found
+	return null

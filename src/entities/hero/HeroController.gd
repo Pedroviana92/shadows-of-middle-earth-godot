@@ -221,21 +221,22 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
-	# Aiming
+	# Aiming (Mouse or Dual-Stick PS/Xbox with full X+Y deadzone & subtle Hades-style Aim Assist!)
+	var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if InputDeviceManager.current_mode == "keyboard":
 		aim_angle = (get_global_mouse_position() - global_position).angle()
 	else:
-		var r_stick := Vector2(
-			Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X),
-			Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_Y)
-		)
-		if r_stick.length() > 0.25:
-			aim_angle = r_stick.angle()
-
-	var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if InputDeviceManager.current_mode != "keyboard" and move_vec.length() > 0.25:
-		if absf(Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X)) < 0.25:
-			aim_angle = move_vec.angle()
+		var joy_id: int = InputDeviceManager.active_joy_device
+		var r_stick := Vector2.ZERO
+		if joy_id >= 0:
+			r_stick = Vector2(
+				Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_X),
+				Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_Y)
+			)
+		if r_stick.length() >= 0.24:
+			aim_angle = _apply_controller_aim_assist(r_stick.angle())
+		elif move_vec.length() >= 0.24:
+			aim_angle = _apply_controller_aim_assist(move_vec.angle())
 
 	if dash_timer > 0.0:
 		dash_timer -= delta
@@ -865,10 +866,34 @@ func _hit_enemies_beam(length: float, width: float, dmg: float, col: Color, sour
 			_apply_hit_to_target(en, dmg, col, source, force_crit, 260.0, 0.35)
 
 
+func _apply_controller_aim_assist(raw_ang: float) -> float:
+	var best_ang: float = raw_ang
+	var best_score: float = 99999.0
+	for en in _get_targets():
+		if not is_instance_valid(en) or en.get("dead") == true:
+			continue
+		var rel: Vector2 = en.global_position - global_position
+		var dist: float = rel.length()
+		if dist < 24.0 or dist > 520.0:
+			continue
+		var diff: float = absf(angle_difference(raw_ang, rel.angle()))
+		if diff <= 0.28: # ~16 degree soft magnetism cone
+			var score: float = diff * 500.0 + dist * 0.35
+			if score < best_score:
+				best_score = score
+				best_ang = lerp_angle(raw_ang, rel.angle(), 0.58)
+	return best_ang
+
+
 func _draw() -> void:
 	var col: Color = hero_data.get("color", Color("#ffd27d"))
-	# Crisp subtle ground aim arc (actual weapon is wielded in character's hands via weapon_sprite!)
+	# Crisp subtle ground aim arc + directional chevron when playing on PlayStation / Xbox controller!
 	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.36, aim_angle + 0.36, 18, Color(col.r, col.g, col.b, 0.78), 2.8, true)
+	if InputDeviceManager.current_mode != "keyboard":
+		var tip := Vector2(0, 4) + Vector2.from_angle(aim_angle) * 52.0
+		var perp := Vector2(-sin(aim_angle), cos(aim_angle))
+		var back := Vector2(0, 4) + Vector2.from_angle(aim_angle) * 41.0
+		draw_colored_polygon(PackedVector2Array([tip, back + perp * 6.5, back - perp * 6.5]), Color(col.r, col.g, col.b, 0.92))
 
 	# Hold-to-Charge Golden Ring
 	if is_charging and charge_time > 0.12:

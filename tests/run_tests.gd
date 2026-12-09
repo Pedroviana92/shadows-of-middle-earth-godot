@@ -47,6 +47,20 @@ func _run_all_tests() -> void:
 	_assert(RunCatalog.CAST_POWERS.size() == 8, "8 Iconic Middle-earth Cast Powers registered")
 	_assert(UITheme.get_tolkien_font() != null and UITheme.get_cinzel_font() != null, "OFL Tolkien Uncial Antiqua & Cinzel display fonts loaded")
 
+	# PlayStation & Xbox Controller Compatibility Verification
+	var idm: Node = root.get_node("InputDeviceManager")
+	_assert(idm.detect_brand_from_name("DualSense Wireless Controller (054c-0ce6)") == "ps5", "Detects PS5 DualSense controller")
+	_assert(idm.detect_brand_from_name("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)") == "ps5", "Detects PS4 DualShock via Web Gamepad API string")
+	_assert(idm.detect_brand_from_name("Xbox Wireless Controller (XInput 045e)") == "xbox", "Detects Xbox One / Series X|S controller")
+	_assert(InputMap.has_action("ui_tab_prev") and InputMap.has_action("ui_tab_next"), "Shoulder tab actions (L1/R1 & LB/RB) registered")
+	idm.set_prompt_override("ps5")
+	var ps_sc: Dictionary = idm.get_scheme()
+	_assert(ps_sc["is_controller"] and not String(ps_sc["confirm"]).is_empty() and "Cross" in String(ps_sc["dash"]) and "Square" in String(ps_sc["attack"]), "PlayStation prompt scheme has clean Web-safe labels")
+	idm.set_prompt_override("xbox")
+	var xb_sc: Dictionary = idm.get_scheme()
+	_assert(xb_sc["is_controller"] and String(xb_sc["confirm"]) == "A" and "X / RT" in String(xb_sc["attack"]) and String(xb_sc["back"]) == "B", "Xbox prompt scheme has clean Web-safe labels")
+	idm.set_prompt_override("")
+
 	var lembas: Dictionary = RunCatalog.SHIRE_SHOP_ITEMS[0]
 	var c0: int = RunCatalog.get_shop_item_cost(lembas, 0)
 	var c1: int = RunCatalog.get_shop_item_cost(lembas, 1)
@@ -113,6 +127,15 @@ func _run_all_tests() -> void:
 	_assert(run.active_enemies[0].overhead_bar != null and run.active_enemies[0].overhead_bar.z_index >= 25, "Enemy HP bar renders on high-Z overhead overlay above scaled sprite")
 	run_ui._refresh_live_hud()
 	_assert(run_ui.hero_portrait != null and run_ui.hero_portrait.texture != null and run_ui.slot_spec_lbl != null, "Compact Left HUD displays Hero Medallion & Vertical Skill Slots")
+	var idm2: Node = root.get_node("InputDeviceManager")
+	idm2.set_prompt_override("ps5")
+	run_ui._refresh_live_hud()
+	_assert("Sq/R2" in run_ui.slot_atk_lbl.text and "Tri" in run_ui.slot_spec_lbl.text and "Cir" in run_ui.slot_cast_lbl.text, "Live Run HUD switches cleanly to PlayStation DualSense prompts")
+	idm2.set_prompt_override("xbox")
+	run_ui._refresh_live_hud()
+	_assert("X/RT" in run_ui.slot_atk_lbl.text and "Y" in run_ui.slot_spec_lbl.text and "B" in run_ui.slot_cast_lbl.text, "Live Run HUD switches cleanly to Xbox controller prompts")
+	idm2.set_prompt_override("")
+	run_ui._refresh_live_hud()
 
 	# Test Hit-Impact & Getting-Hit Feedback (Hit-stop, Camera Shake, Crimson Flash!)
 	run.hit_stop_timer = 0.0
