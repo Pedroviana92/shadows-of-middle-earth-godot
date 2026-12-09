@@ -11,6 +11,14 @@ run/main_scene="res://src/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+GameEvents="*res://src/autoload/GameEvents.gd"
+SaveManager="*res://src/autoload/SaveManager.gd"
+DataRegistry="*res://src/autoload/DataRegistry.gd"
+InputDeviceManager="*res://src/autoload/InputDeviceManager.gd"
+AudioManager="*res://src/autoload/AudioManager.gd"
+
 [display]
 
 window/size/viewport_width=1280
