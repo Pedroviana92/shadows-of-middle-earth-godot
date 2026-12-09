@@ -142,9 +142,9 @@ func _build_trees_and_braziers() -> void:
 		Vector3(-16.0, 0.0, 0.5), Vector3(16.0, 0.0, 0.5),
 		Vector3(-14.5, 0.0, 10.2), Vector3(14.5, 0.0, 10.2),
 	]
-	for pt in tree_pts:
-		var t := Props.build_mallorn_tree()
-		t.position = pt
+	for i in range(tree_pts.size()):
+		var t := Props.build_mallorn_tree(i)
+		t.position = tree_pts[i]
 		add_child(t)
 		trees.append(t)
 

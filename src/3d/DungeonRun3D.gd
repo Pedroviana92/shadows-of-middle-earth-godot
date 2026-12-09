@@ -469,7 +469,7 @@ func _build_chamber_3d(kind: String) -> void:
 		braziers.append(br)
 
 
-func _add_wall_3d(center: Vector3, sz: Vector3, m_wall: Material, m_trim: Material, track_proj: bool) -> void:
+func _add_wall_3d(center: Vector3, sz: Vector3, m_wall: Material, _m_trim: Material, track_proj: bool) -> void:
 	var sb := StaticBody3D.new()
 	sb.position = center
 	var col := CollisionShape3D.new()
@@ -478,13 +478,15 @@ func _add_wall_3d(center: Vector3, sz: Vector3, m_wall: Material, m_trim: Materi
 	col.shape = box
 	sb.add_child(col)
 	arena_root.add_child(sb)
-	Props.add_mesh(arena_root, Props.box(sz), m_wall, center)
-	Props.add_mesh(arena_root, Props.box(Vector3(sz.x + 0.14, 0.24, sz.z + 0.14)), m_trim, center + Vector3(0.0, sz.y * 0.5 + 0.08, 0.0))
+	var wall_tint := (m_wall as StandardMaterial3D).albedo_color.lightened(0.38) if m_wall is StandardMaterial3D else Color.WHITE
+	var wall_vis := Props.build_wall_segment(sz, wall_tint)
+	wall_vis.position = center
+	arena_root.add_child(wall_vis)
 	if track_proj:
 		vfx.wall_boxes.append(AABB(center - sz * 0.5, sz))
 
 
-func _add_pillar_3d(pos: Vector3, rad: float, m_wall: Material, m_trim: Material) -> void:
+func _add_pillar_3d(pos: Vector3, rad: float, m_wall: Material, _m_trim: Material) -> void:
 	var sb := StaticBody3D.new()
 	sb.position = Vector3(pos.x, 2.1, pos.z)
 	var col := CollisionShape3D.new()
@@ -494,9 +496,10 @@ func _add_pillar_3d(pos: Vector3, rad: float, m_wall: Material, m_trim: Material
 	col.shape = c
 	sb.add_child(col)
 	arena_root.add_child(sb)
-	Props.add_mesh(arena_root, Props.cyl(rad * 0.88, rad, 4.2, 12), m_wall, Vector3(pos.x, 2.1, pos.z))
-	Props.add_mesh(arena_root, Props.cyl(rad * 1.08, rad * 1.08, 0.34, 12), m_trim, Vector3(pos.x, 4.25, pos.z))
-	Props.add_mesh(arena_root, Props.cyl(rad * 1.12, rad * 1.12, 0.32, 12), m_trim, Vector3(pos.x, 0.16, pos.z))
+	var pillar_tint := (m_wall as StandardMaterial3D).albedo_color.lightened(0.42) if m_wall is StandardMaterial3D else Color.WHITE
+	var p_vis := Props.build_pillar_prop(rad, pillar_tint)
+	p_vis.position = Vector3(pos.x, 0.0, pos.z)
+	arena_root.add_child(p_vis)
 
 
 func _spawn_next_wave() -> void:

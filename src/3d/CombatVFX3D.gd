@@ -138,14 +138,13 @@ func _build_projectile_mesh(shape: String, col: Color, acc: Color) -> Node3D:
 
 	match shape:
 		"arrow", "enemy_arrow":
-			# Real 3D Feathered Arrow with Bright Glowing Streak Trail!
-			Props.add_mesh(root, Props.cyl(0.035, 0.035, 1.35, 6), m_wood, Vector3(0.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), false)
-			Props.add_mesh(root, Props.cyl(0.005, 0.12, 0.36, 6), m_core, Vector3(0.0, 0.0, 0.72), Vector3(90.0, 0.0, 0.0), false)
-			# Fletching fins
-			Props.add_mesh(root, Props.box(Vector3(0.28, 0.02, 0.30)), m_glow, Vector3(0.0, 0.0, -0.55), Vector3.ZERO, false)
-			Props.add_mesh(root, Props.box(Vector3(0.02, 0.28, 0.30)), m_glow, Vector3(0.0, 0.0, -0.55), Vector3.ZERO, false)
-			# Bright luminous flight streak behind arrow!
-			Props.add_mesh(root, Props.cyl(0.08, 0.01, 1.85, 6), Props.mat(col, 0.1, 0.0, col, 2.8, 0.55), Vector3(0.0, 0.0, -1.25), Vector3(90.0, 0.0, 0.0), false)
+			# Real KayKit 3D Feathered Arrow + Bright Luminous Flight Streak!
+			var arr := Props.add_gltf(root, Props.WEAPON_DIR + "arrow.gltf", Vector3.ZERO, Vector3(90.0, 0.0, 0.0), Vector3(1.85, 1.95, 1.85), Color.WHITE, col, 1.35, false)
+			if arr == null:
+				Props.add_mesh(root, Props.cyl(0.035, 0.035, 1.35, 6), m_wood, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), false)
+				Props.add_mesh(root, Props.cyl(0.005, 0.12, 0.36, 6), m_core, Vector3(0.0, 0.0, 0.72), Vector3(90.0, 0.0, 0.0), false)
+			# Luminous flight trail so every arrow pops cleanly against dark stone floors!
+			Props.add_mesh(root, Props.cyl(0.09, 0.01, 1.90, 6), Props.mat(col, 0.1, 0.0, col, 3.0, 0.58), Vector3(0.0, 0.0, -1.20), Vector3(90.0, 0.0, 0.0), false)
 		"crescent":
 			Props.add_mesh(root, Props.box(Vector3(1.55, 0.12, 0.38)), m_glow, Vector3.ZERO, Vector3.ZERO, false)
 			Props.add_mesh(root, Props.box(Vector3(1.15, 0.08, 0.22)), m_core, Vector3(0.0, 0.02, 0.06), Vector3.ZERO, false)
@@ -153,10 +152,14 @@ func _build_projectile_mesh(shape: String, col: Color, acc: Color) -> Node3D:
 			Props.add_mesh(root, Props.cyl(0.05, 0.05, 2.0, 6), m_glow, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), false)
 			Props.add_mesh(root, Props.cyl(0.005, 0.16, 0.55, 6), m_core, Vector3(0.0, 0.0, 1.15), Vector3(90.0, 0.0, 0.0), false)
 		"axe":
-			Props.add_mesh(root, Props.cyl(0.05, 0.05, 1.0, 6), m_wood, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), false)
-			Props.add_mesh(root, Props.box(Vector3(0.75, 0.10, 0.42)), m_glow, Vector3(0.0, 0.0, 0.25), Vector3.ZERO, false)
+			var ax := Props.add_gltf(root, Props.WEAPON_DIR + "axe_1handed.gltf", Vector3.ZERO, Vector3(90.0, 0.0, 0.0), Vector3(1.15, 1.15, 1.15), Color.WHITE, col, 1.2, false)
+			if ax == null:
+				Props.add_mesh(root, Props.cyl(0.05, 0.05, 1.0, 6), m_wood, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), false)
+				Props.add_mesh(root, Props.box(Vector3(0.75, 0.10, 0.42)), m_glow, Vector3(0.0, 0.0, 0.25), Vector3.ZERO, false)
 		"knife":
-			Props.add_mesh(root, Props.box(Vector3(0.16, 0.06, 0.85)), m_core, Vector3.ZERO, Vector3.ZERO, false)
+			var dg := Props.add_gltf(root, Props.WEAPON_DIR + "dagger.gltf", Vector3.ZERO, Vector3(90.0, 0.0, 0.0), Vector3(1.1, 1.1, 1.1), Color.WHITE, acc, 1.4, false)
+			if dg == null:
+				Props.add_mesh(root, Props.box(Vector3(0.16, 0.06, 0.85)), m_core, Vector3.ZERO, Vector3.ZERO, false)
 		_:
 			# Arcane Orb or High-Contrast Enemy/Mordor Bullet-Hell Orb!
 			var rad := 0.34 if shape == "enemy_orb" else 0.28

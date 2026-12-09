@@ -1,7 +1,66 @@
 extends RefCounted
 const RigScript := preload("res://src/3d/TolkienCharacterRig3D.gd")
-## Handcrafted 3D Lord of the Rings Medieval Props, Shrines, Chests, Barrels, Trees, and Portals!
-## Eliminates every colored circle & colored square in favor of sculpted 3D Tolkien architecture.
+## Handcrafted CC0 KayKit 3D Medieval Props, Shrines, Chests, Barrels, Trees, Walls, Pillars & Portals!
+## Replaces primitive boxes/cylinders with authentic stylized 3D medieval architecture & props.
+
+const DUNGEON_DIR := "res://assets/kaykit/dungeon/"
+const WEAPON_DIR := "res://assets/kaykit/weapons/"
+const NATURE_DIR := "res://assets/kaykit/nature/"
+
+static var _prop_cache: Dictionary = {}
+
+
+static func _get_packed(path: String) -> PackedScene:
+	if not _prop_cache.has(path):
+		if ResourceLoader.exists(path):
+			_prop_cache[path] = load(path)
+		else:
+			_prop_cache[path] = null
+	return _prop_cache[path] as PackedScene
+
+
+static func add_gltf(
+	parent: Node3D, path: String, pos: Vector3 = Vector3.ZERO,
+	rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE,
+	tint: Color = Color.WHITE, emit_col: Color = Color.BLACK, emit_e: float = 0.0,
+	shadow: bool = true
+) -> Node3D:
+	var ps := _get_packed(path)
+	if ps == null:
+		return null
+	var inst := ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.position = pos
+	inst.rotation_degrees = rot_deg
+	inst.scale = scl
+	parent.add_child(inst)
+	if tint != Color.WHITE or emit_e > 0.01 or not shadow:
+		_style_tree(inst, tint, emit_col, emit_e, shadow)
+	return inst
+
+
+static func _style_tree(node: Node, tint: Color, emit_col: Color, emit_e: float, shadow: bool) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if tint != Color.WHITE or emit_e > 0.01:
+			var scount := mi.mesh.get_surface_count() if mi.mesh != null else 0
+			for si in range(scount):
+				var base_mat := mi.get_active_material(si)
+				var dup: StandardMaterial3D
+				if base_mat is StandardMaterial3D:
+					dup = (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				else:
+					dup = StandardMaterial3D.new()
+				dup.albedo_color = dup.albedo_color * tint
+				if emit_e > 0.01:
+					dup.emission_enabled = true
+					dup.emission = emit_col
+					dup.emission_energy_multiplier = emit_e
+				mi.set_surface_override_material(si, dup)
+	for c in node.get_children():
+		_style_tree(c, tint, emit_col, emit_e, shadow)
 
 
 static func mat(col: Color, rough: float = 0.72, metal: float = 0.08, emit: Color = Color.BLACK, emit_e: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
@@ -54,55 +113,51 @@ static func sph(r: float, segs: int = 12) -> SphereMesh:
 
 
 # ==============================================================================
-# RIVENDELL 3D MALLORN TREE (GOLDEN CANOPY + CARVED SILVER TRUNK)
+# RIVENDELL 3D MALLORN TREE (KAYKIT STYLIZED MEDIEVAL TREE IN GOLDEN AUTUMN TINT)
 # ==============================================================================
-static func build_mallorn_tree() -> Node3D:
+static func build_mallorn_tree(variant: int = 0) -> Node3D:
 	var root := Node3D.new()
-	var m_bark := mat(Color("#9aa3a8"), 0.88, 0.02)
-	var m_gold := mat(Color("#e8a832"), 0.72, 0.05, Color("#d97706"), 0.16)
-	var m_amber := mat(Color("#f5c84c"), 0.70, 0.05, Color("#f59e0b"), 0.22)
-	add_mesh(root, cyl(0.32, 0.56, 3.6, 10), m_bark, Vector3(0.0, 1.8, 0.0))
-	add_mesh(root, sph(1.85, 12), m_gold, Vector3(0.0, 4.1, 0.0))
-	add_mesh(root, sph(1.35, 10), m_amber, Vector3(-1.1, 3.6, 0.5))
-	add_mesh(root, sph(1.35, 10), m_amber, Vector3(1.1, 3.5, -0.4))
-	add_mesh(root, sph(1.15, 10), m_gold, Vector3(0.2, 4.9, 0.2))
+	var path := NATURE_DIR + ("tree_single_A.gltf" if variant % 2 == 0 else "tree_single_B.gltf")
+	var tree := add_gltf(root, path, Vector3(0.0, 0.35, 0.0), Vector3(0.0, float(variant) * 55.0, 0.0), Vector3(4.5, 4.7, 4.5), Color("#ffe066"), Color("#f59e0b"), 0.24)
+	if tree == null:
+		var m_bark := mat(Color("#9aa3a8"), 0.88, 0.02)
+		var m_gold := mat(Color("#e8a832"), 0.72, 0.05, Color("#d97706"), 0.16)
+		add_mesh(root, cyl(0.32, 0.56, 3.6, 10), m_bark, Vector3(0.0, 1.8, 0.0))
+		add_mesh(root, sph(1.85, 12), m_gold, Vector3(0.0, 4.1, 0.0))
 	return root
 
 
 # ==============================================================================
-# MEDIEVAL IRON FIRE BRAZIER WITH GLOWING FLAME & OMNILIGHT3D
+# MEDIEVAL IRON FIRE BRAZIER (KAYKIT STONE COLUMN + LIT TORCH + OMNILIGHT3D)
 # ==============================================================================
 static func build_brazier(flame_col: Color, light_range: float = 16.0, energy: float = 2.4) -> Node3D:
 	var root := Node3D.new()
-	var m_iron := mat(Color("#2a2d34"), 0.48, 0.75)
-	var m_coal := mat(flame_col, 0.2, 0.0, flame_col, 3.2)
-	var m_core := mat(Color("#fef08a"), 0.1, 0.0, Color("#fef08a"), 4.0)
-	add_mesh(root, cyl(0.18, 0.34, 0.95, 8), m_iron, Vector3(0.0, 0.47, 0.0))
-	add_mesh(root, cyl(0.54, 0.34, 0.36, 10), m_iron, Vector3(0.0, 1.05, 0.0))
-	add_mesh(root, sph(0.32, 8), m_coal, Vector3(0.0, 1.24, 0.0), Vector3.ZERO, false)
-	var flame := add_mesh(root, cyl(0.04, 0.24, 0.56, 8), m_core, Vector3(0.0, 1.48, 0.0), Vector3.ZERO, false)
+	var col_n := add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(0.85, 0.85, 0.85))
+	var torch_n := add_gltf(root, DUNGEON_DIR + "torch_lit.gltf.glb", Vector3(0.0, 1.55, 0.0), Vector3.ZERO, Vector3(1.45, 1.45, 1.45), Color.WHITE, flame_col, 0.65)
+	if col_n == null or torch_n == null:
+		var m_iron := mat(Color("#2a2d34"), 0.48, 0.75)
+		add_mesh(root, cyl(0.18, 0.34, 0.95, 8), m_iron, Vector3(0.0, 0.47, 0.0))
+	var m_core := mat(flame_col.lerp(Color("#fef08a"), 0.45), 0.1, 0.0, flame_col, 3.6)
+	var flame := add_mesh(root, sph(0.24, 8), m_core, Vector3(0.0, 2.05, 0.0), Vector3.ZERO, false)
 	flame.name = "FlameMesh"
 	var light := OmniLight3D.new()
 	light.name = "FlameLight"
-	light.position = Vector3(0.0, 2.1, 0.0)
+	light.position = Vector3(0.0, 2.5, 0.0)
 	light.light_color = flame_col
 	light.light_energy = energy
 	light.omni_range = light_range
-	light.shadow_enabled = false # Fast on WebGL2!
+	light.shadow_enabled = false
 	root.add_child(light)
 	return root
 
 
 # ==============================================================================
-# 6 SCULPTED 3D RIVENDELL SHRINES (COUNCIL, ARMORY, MIRROR, RING, CODEX, GATES)
+# 6 SCULPTED 3D RIVENDELL SHRINES (KAYKIT ARCHITECTURE, BANNERS, WEAPONS & RELICS)
 # ==============================================================================
 static func build_rivendell_shrine(station_id: String, accent: Color) -> Node3D:
 	var root := Node3D.new()
 	var m_marble := mat(Color("#cbd5e1"), 0.45, 0.12)
-	var m_stone := mat(Color("#475569"), 0.75, 0.10)
 	var m_gold := mat(Color("#d4af37"), 0.28, 0.85, accent, 0.25)
-	var m_wood := mat(Color("#5c3a21"), 0.80, 0.05)
-	var m_glow := mat(accent, 0.15, 0.1, accent, 2.8)
 
 	# Glowing subtle base rune circle
 	var ring := TorusMesh.new()
@@ -112,64 +167,56 @@ static func build_rivendell_shrine(station_id: String, accent: Color) -> Node3D:
 
 	match station_id:
 		"heroes":
-			# Fellowship Council: Marble Dais + 2 Fluted Columns + Emerald Banners + Hovering Crossed Swords
-			add_mesh(root, cyl(1.55, 1.75, 0.30, 16), m_marble, Vector3(0.0, 0.15, 0.0))
-			add_mesh(root, cyl(0.20, 0.24, 2.8, 10), m_marble, Vector3(-1.15, 1.5, -0.55))
-			add_mesh(root, cyl(0.20, 0.24, 2.8, 10), m_marble, Vector3(1.15, 1.5, -0.55))
-			add_mesh(root, box(Vector3(2.8, 0.28, 0.55)), m_gold, Vector3(0.0, 2.95, -0.55))
-			var m_banner := mat(Color("#15803d"), 0.82, 0.0)
-			add_mesh(root, box(Vector3(0.45, 1.45, 0.06)), m_banner, Vector3(-1.15, 1.85, -0.25))
-			add_mesh(root, box(Vector3(0.45, 1.45, 0.06)), m_banner, Vector3(1.15, 1.85, -0.25))
+			# Fellowship Council: KayKit Decorated Pillars + Emerald Banners + Hovering Crossed 2H Swords!
+			add_gltf(root, DUNGEON_DIR + "pillar_decorated.gltf.glb", Vector3(-1.35, 0.0, -0.55), Vector3.ZERO, Vector3(0.68, 0.76, 0.68), Color("#dce6f2"))
+			add_gltf(root, DUNGEON_DIR + "pillar_decorated.gltf.glb", Vector3(1.35, 0.0, -0.55), Vector3.ZERO, Vector3(0.68, 0.76, 0.68), Color("#dce6f2"))
+			add_gltf(root, DUNGEON_DIR + "banner_green.gltf.glb", Vector3(-1.35, 0.15, -0.05), Vector3.ZERO, Vector3(0.65, 0.70, 0.65))
+			add_gltf(root, DUNGEON_DIR + "banner_green.gltf.glb", Vector3(1.35, 0.15, -0.05), Vector3.ZERO, Vector3(0.65, 0.70, 0.65))
+			add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3(0.0, 0.0, 0.0), Vector3.ZERO, Vector3(1.15, 0.55, 1.15), Color("#dce6f2"))
 			var spinner := Node3D.new()
 			spinner.name = "Spinner"
-			spinner.position = Vector3(0.0, 1.55, 0.0)
+			spinner.position = Vector3(0.0, 1.85, 0.0)
 			root.add_child(spinner)
-			add_mesh(spinner, box(Vector3(0.14, 1.65, 0.06)), m_glow, Vector3.ZERO, Vector3(0.0, 0.0, 38.0))
-			add_mesh(spinner, box(Vector3(0.14, 1.65, 0.06)), m_glow, Vector3.ZERO, Vector3(0.0, 0.0, -38.0))
+			add_gltf(spinner, WEAPON_DIR + "sword_2handed.gltf", Vector3.ZERO, Vector3(0.0, 0.0, 35.0), Vector3(0.85, 0.85, 0.85), Color.WHITE, accent, 0.45)
+			add_gltf(spinner, WEAPON_DIR + "sword_2handed.gltf", Vector3.ZERO, Vector3(0.0, 0.0, -35.0), Vector3(0.85, 0.85, 0.85), Color.WHITE, accent, 0.45)
 		"weapons":
-			# Armory of Rivendell: Oak Timber Weapon Rack holding 3D Sword, Bow, Axe & Shield!
-			add_mesh(root, box(Vector3(2.8, 0.24, 1.4)), m_stone, Vector3(0.0, 0.12, 0.0))
-			add_mesh(root, box(Vector3(0.18, 2.2, 0.18)), m_wood, Vector3(-1.15, 1.2, -0.3))
-			add_mesh(root, box(Vector3(0.18, 2.2, 0.18)), m_wood, Vector3(1.15, 1.2, -0.3))
-			add_mesh(root, box(Vector3(2.5, 0.18, 0.16)), m_wood, Vector3(0.0, 2.15, -0.3))
-			add_mesh(root, box(Vector3(2.5, 0.16, 0.16)), m_wood, Vector3(0.0, 1.15, -0.3))
-			var m_steel := mat(Color("#e2e8f0"), 0.22, 0.9, accent, 0.4)
-			add_mesh(root, box(Vector3(0.12, 1.65, 0.06)), m_steel, Vector3(-0.65, 1.35, -0.14))
-			add_mesh(root, cyl(0.05, 0.05, 1.55, 8), m_gold, Vector3(0.0, 1.35, -0.14))
-			add_mesh(root, box(Vector3(0.45, 0.32, 0.07)), m_steel, Vector3(0.65, 1.75, -0.14))
-			add_mesh(root, cyl(0.05, 0.05, 1.35, 8), m_wood, Vector3(0.65, 1.15, -0.14))
+			# Armory of Rivendell: KayKit Decorated Oak Table + Real Displayed 3D Weapons & Shield!
+			add_gltf(root, DUNGEON_DIR + "table_medium_decorated_A.gltf.glb", Vector3(0.0, 0.0, -0.1), Vector3.ZERO, Vector3(1.15, 0.82, 0.85))
+			add_gltf(root, WEAPON_DIR + "sword_2handed.gltf", Vector3(-0.75, 1.42, 0.15), Vector3(12.0, 15.0, -14.0), Vector3(0.82, 0.82, 0.82), Color.WHITE, accent, 0.35)
+			add_gltf(root, WEAPON_DIR + "axe_2handed.gltf", Vector3(0.75, 1.38, 0.15), Vector3(12.0, -15.0, 14.0), Vector3(0.85, 0.85, 0.85), Color.WHITE, accent, 0.35)
+			add_gltf(root, WEAPON_DIR + "shield_badge.gltf", Vector3(0.0, 1.35, 0.42), Vector3(-18.0, 0.0, 0.0), Vector3(0.95, 0.95, 0.95), Color.WHITE, accent, 0.25)
+			add_gltf(root, WEAPON_DIR + "crossbow_2handed.gltf", Vector3(0.0, 1.65, -0.25), Vector3(0.0, 90.0, 0.0), Vector3(0.82, 0.82, 0.82), Color.WHITE, accent, 0.30)
 		"mirror":
-			# Mirror of Galadriel: Carved Silver Elven Basin filled with Glowing Starlight Water!
-			add_mesh(root, cyl(0.55, 0.85, 0.95, 12), m_marble, Vector3(0.0, 0.48, 0.0))
-			add_mesh(root, cyl(1.45, 0.72, 0.45, 18), m_marble, Vector3(0.0, 1.12, 0.0))
-			var water := add_mesh(root, cyl(1.25, 1.25, 0.08, 18), mat(Color("#0284c7"), 0.12, 0.35, Color("#38bdf8"), 1.25), Vector3(0.0, 1.34, 0.0), Vector3.ZERO, false)
+			# Mirror of Galadriel: Carved KayKit Stone Pedestal + Elven Basin filled with Glowing Starlight Water!
+			add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.25, 0.85, 1.25), Color("#dbeafe"))
+			add_mesh(root, cyl(1.45, 0.72, 0.42, 18), m_marble, Vector3(0.0, 1.24, 0.0))
+			var water := add_mesh(root, cyl(1.25, 1.25, 0.08, 18), mat(Color("#0369a1"), 0.14, 0.35, Color("#0ea5e9"), 0.65), Vector3(0.0, 1.44, 0.0), Vector3.ZERO, false)
 			water.name = "Spinner"
 		"one_ring":
-			# Pedestal of the One Ring: Obsidian Plinth + Hovering Spinning 3D Golden Ring!
-			add_mesh(root, cyl(0.72, 0.96, 1.25, 8), mat(Color("#1e1b24"), 0.35, 0.5), Vector3(0.0, 0.62, 0.0))
-			add_mesh(root, box(Vector3(1.1, 0.14, 1.1)), m_gold, Vector3(0.0, 1.28, 0.0))
+			# Pedestal of the One Ring: Dark Stone Column + Flanking Triple Candles + Hovering 3D Golden Ring!
+			add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.15, 0.95, 1.15), Color("#3b3545"))
+			add_gltf(root, DUNGEON_DIR + "candle_triple.gltf.glb", Vector3(-1.05, 0.0, 0.35), Vector3.ZERO, Vector3(1.1, 1.1, 1.1), Color.WHITE, Color("#fbbf24"), 0.35)
+			add_gltf(root, DUNGEON_DIR + "candle_triple.gltf.glb", Vector3(1.05, 0.0, 0.35), Vector3.ZERO, Vector3(1.1, 1.1, 1.1), Color.WHITE, Color("#fbbf24"), 0.35)
+			add_mesh(root, box(Vector3(1.05, 0.14, 1.05)), m_gold, Vector3(0.0, 1.38, 0.0))
 			var spinner := Node3D.new()
 			spinner.name = "Spinner"
-			spinner.position = Vector3(0.0, 2.05, 0.0)
+			spinner.position = Vector3(0.0, 2.15, 0.0)
 			root.add_child(spinner)
 			var r_mesh := TorusMesh.new()
 			r_mesh.inner_radius = 0.34
 			r_mesh.outer_radius = 0.48
-			add_mesh(spinner, r_mesh, mat(Color("#fbbf24"), 0.12, 0.95, Color("#f59e0b"), 2.6), Vector3.ZERO, Vector3(72.0, 0.0, 0.0))
+			add_mesh(spinner, r_mesh, mat(Color("#fbbf24"), 0.12, 0.95, Color("#f59e0b"), 2.2), Vector3.ZERO, Vector3(72.0, 0.0, 0.0))
 		"codex":
-			# Elrond's Chronicle: Carved Oak Lectern with Open Red Book of Westmarch!
-			add_mesh(root, cyl(0.75, 0.95, 0.24, 10), m_marble, Vector3(0.0, 0.12, 0.0))
-			add_mesh(root, box(Vector3(0.45, 1.15, 0.45)), m_wood, Vector3(0.0, 0.78, 0.0))
-			add_mesh(root, box(Vector3(1.05, 0.12, 0.76)), mat(Color("#7f1d1d"), 0.7, 0.1), Vector3(0.0, 1.44, 0.05), Vector3(22.0, 0.0, 0.0))
-			add_mesh(root, box(Vector3(0.92, 0.14, 0.64)), mat(Color("#fef3c7"), 0.85, 0.0, Color("#fde68a"), 0.4), Vector3(0.0, 1.48, 0.05), Vector3(22.0, 0.0, 0.0))
+			# Elrond's Chronicle: KayKit Decorated Pedestal + Real Open 3D Spellbook + Candles!
+			add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.15, 0.88, 1.15), Color("#e2d4c8"))
+			add_gltf(root, WEAPON_DIR + "spellbook_open.gltf", Vector3(0.0, 1.48, 0.06), Vector3(32.0, 0.0, 0.0), Vector3(1.45, 1.45, 1.45), Color.WHITE, Color("#fde68a"), 0.12)
+			add_gltf(root, DUNGEON_DIR + "candle_triple.gltf.glb", Vector3(-0.92, 0.0, 0.25), Vector3.ZERO, Vector3(1.15, 1.15, 1.15), Color.WHITE, Color("#f472b6"), 0.30)
 		"embark":
-			# Northern Gates of Rivendell: Towering Stone Archway + Swirling Golden Portal!
-			add_mesh(root, box(Vector3(0.75, 4.2, 0.85)), m_marble, Vector3(-1.85, 2.1, 0.0))
-			add_mesh(root, box(Vector3(0.75, 4.2, 0.85)), m_marble, Vector3(1.85, 2.1, 0.0))
-			add_mesh(root, box(Vector3(4.6, 0.72, 1.0)), m_marble, Vector3(0.0, 4.35, 0.0))
-			add_mesh(root, box(Vector3(4.2, 0.22, 1.08)), m_gold, Vector3(0.0, 4.02, 0.0))
-			var portal := add_mesh(root, box(Vector3(2.95, 3.7, 0.12)), mat(accent, 0.1, 0.2, accent, 2.4, 0.55), Vector3(0.0, 1.95, 0.0), Vector3.ZERO, false)
-			portal.name = "Spinner"
+			# Northern Gates of Rivendell: Towering KayKit Stone Doorway + Golden Banners + Seated Portal Curtain!
+			add_gltf(root, DUNGEON_DIR + "wall_doorway.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.22, 1.18, 1.22), Color("#dce4ee"))
+			add_gltf(root, DUNGEON_DIR + "banner_yellow.gltf.glb", Vector3(-2.15, 0.2, 0.55), Vector3.ZERO, Vector3(0.75, 0.82, 0.75))
+			add_gltf(root, DUNGEON_DIR + "banner_yellow.gltf.glb", Vector3(2.15, 0.2, 0.55), Vector3.ZERO, Vector3(0.75, 0.82, 0.75))
+			add_mesh(root, box(Vector3(2.45, 3.35, 0.14)), mat(accent, 0.1, 0.2, accent, 2.0, 0.52), Vector3(0.0, 1.85, 0.0), Vector3.ZERO, false)
 
 	var pl := OmniLight3D.new()
 	pl.position = Vector3(0.0, 2.6, 0.4)
@@ -199,62 +246,88 @@ static func build_training_dummy() -> Node3D:
 	add_mesh(pivot, box(Vector3(1.25, 0.14, 0.14)), m_wood, Vector3(0.0, 1.32, 0.0))
 	add_mesh(pivot, sph(0.24, 10), m_straw, Vector3(0.0, 1.78, 0.0))
 	add_mesh(pivot, cyl(0.26, 0.28, 0.18, 8), m_iron, Vector3(0.0, 1.92, 0.0))
-	# Bullseye Target on chest
 	add_mesh(pivot, cyl(0.22, 0.22, 0.08, 12), m_red, Vector3(0.0, 1.10, 0.33), Vector3(90.0, 0.0, 0.0))
 	add_mesh(pivot, cyl(0.11, 0.11, 0.10, 10), mat(Color("#fde047"), 0.5, 0.1), Vector3(0.0, 1.10, 0.34), Vector3(90.0, 0.0, 0.0))
 	return root
 
 
 # ==============================================================================
-# DUNGEON 3D PROPS (BARRELS, MAGMA CRYSTALS, CHESTS, LEMBAS, MITHRIL, COINS, DOORS)
+# MODULAR KAYKIT DUNGEON WALLS & PILLARS (BIOME-TINTED STONE ARCHITECTURE!)
+# ==============================================================================
+static func build_wall_segment(sz: Vector3, biome_tint: Color) -> Node3D:
+	var root := Node3D.new()
+	var is_x_long := sz.x >= sz.z
+	var length := sz.x if is_x_long else sz.z
+	var thickness := sz.z if is_x_long else sz.x
+	var count := maxi(1, int(round(length / 3.8)))
+	var seg_len := length / float(count)
+	var scale_x := seg_len / 4.0
+	var scale_y := sz.y / 4.0
+	var scale_z := maxf(0.85, thickness / 1.0)
+	var rot_y := 0.0 if is_x_long else 90.0
+	var start_off := -length * 0.5 + seg_len * 0.5
+
+	for i in range(count):
+		var path := DUNGEON_DIR + ("wall_cracked.gltf.glb" if i % 3 == 1 else "wall.gltf.glb")
+		var offset := Vector3(start_off + float(i) * seg_len, -sz.y * 0.5, 0.0) if is_x_long else Vector3(0.0, -sz.y * 0.5, start_off + float(i) * seg_len)
+		add_gltf(root, path, offset, Vector3(0.0, rot_y, 0.0), Vector3(scale_x, scale_y, scale_z), biome_tint)
+	return root
+
+
+static func build_pillar_prop(rad: float, biome_tint: Color) -> Node3D:
+	var root := Node3D.new()
+	var sc := maxf(0.75, (rad * 2.0) / 1.55)
+	var p := add_gltf(root, DUNGEON_DIR + "pillar_decorated.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(sc, 1.05, sc), biome_tint)
+	if p == null:
+		add_mesh(root, cyl(rad * 0.88, rad, 4.2, 12), mat(biome_tint, 0.75, 0.12), Vector3(0.0, 2.1, 0.0))
+	return root
+
+
+# ==============================================================================
+# DUNGEON 3D PROPS (KAYKIT BARRELS, GOLD CHESTS, COINS, PORTALS, CAMPS & SHOP!)
 # ==============================================================================
 static func build_barrel(b_type: String) -> Node3D:
 	var root := Node3D.new()
 	if b_type == "magma_crystal":
 		var m_obs := mat(Color("#27191c"), 0.25, 0.4)
 		var m_mag := mat(Color("#ff491c"), 0.15, 0.1, Color("#ff491c"), 3.2)
+		add_gltf(root, DUNGEON_DIR + "rubble_large.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(0.65, 0.65, 0.65), Color("#3b2226"))
 		add_mesh(root, cyl(0.06, 0.42, 1.45, 6), m_mag, Vector3(0.0, 0.72, 0.0))
 		add_mesh(root, cyl(0.04, 0.28, 1.05, 6), m_obs, Vector3(-0.34, 0.50, 0.18), Vector3(12.0, 0.0, 22.0))
 		add_mesh(root, cyl(0.04, 0.26, 0.95, 6), m_obs, Vector3(0.32, 0.45, -0.16), Vector3(-14.0, 0.0, -24.0))
 	else:
-		# Medieval Oak Oil Barrel / Orthanc Powder Keg with Iron Bands & Glowing Fuse!
+		# Real KayKit Iron-Bound Oak Barrel with Glowing Explosive Fuse!
 		var is_keg := b_type == "powder_keg"
-		var m_oak := mat(Color("#5e361c") if not is_keg else Color("#3b2218"), 0.82, 0.05)
-		var m_iron := mat(Color("#334155"), 0.4, 0.85)
-		var m_warn := mat(Color("#f97316"), 0.2, 0.0, Color("#ff6a1a"), 2.8)
-		add_mesh(root, cyl(0.42, 0.42, 1.08, 12), m_oak, Vector3(0.0, 0.54, 0.0))
-		add_mesh(root, cyl(0.45, 0.45, 0.10, 12), m_iron, Vector3(0.0, 0.24, 0.0))
-		add_mesh(root, cyl(0.45, 0.45, 0.10, 12), m_iron, Vector3(0.0, 0.84, 0.0))
-		add_mesh(root, sph(0.14, 8), m_warn, Vector3(0.0, 1.15, 0.0), Vector3.ZERO, false)
+		var tint := Color("#8a5c44") if is_keg else Color.WHITE
+		var br := add_gltf(root, DUNGEON_DIR + "barrel_large_decorated.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(0.58, 0.54, 0.58), tint)
+		if br == null:
+			add_mesh(root, cyl(0.42, 0.42, 1.08, 12), mat(Color("#5e361c"), 0.82, 0.05), Vector3(0.0, 0.54, 0.0))
+		var m_warn := mat(Color("#f97316"), 0.2, 0.0, Color("#ff6a1a"), 3.2)
+		add_mesh(root, sph(0.16, 8), m_warn, Vector3(0.0, 1.46, 0.0), Vector3.ZERO, false)
 	return root
 
 
 static func build_cache(c_type: String) -> Node3D:
 	var root := Node3D.new()
 	if c_type == "gold_chest":
-		# Iron-Bound Dwarven Treasure Chest with Gold Trim!
-		var m_oak := mat(Color("#5c381a"), 0.78, 0.05)
-		var m_gold := mat(Color("#fbbf24"), 0.24, 0.88, Color("#f59e0b"), 0.65)
-		add_mesh(root, box(Vector3(1.18, 0.62, 0.78)), m_oak, Vector3(0.0, 0.31, 0.0))
-		add_mesh(root, box(Vector3(1.24, 0.14, 0.84)), m_gold, Vector3(0.0, 0.62, 0.0))
-		var lid := add_mesh(root, box(Vector3(1.18, 0.28, 0.76)), m_oak, Vector3(0.0, 0.78, 0.0))
-		lid.name = "ChestLid"
-		add_mesh(root, box(Vector3(0.20, 0.22, 0.86)), m_gold, Vector3(0.0, 0.55, 0.0))
+		# Real KayKit Iron-and-Gold Dwarven Treasure Chest!
+		var ch := add_gltf(root, DUNGEON_DIR + "chest_gold.glb", Vector3(0.0, 0.12, 0.0), Vector3.ZERO, Vector3(0.90, 0.90, 0.90), Color.WHITE, Color("#fbbf24"), 0.22)
+		if ch == null:
+			add_mesh(root, box(Vector3(1.18, 0.62, 0.78)), mat(Color("#5c381a"), 0.78, 0.05), Vector3(0.0, 0.31, 0.0))
 	elif c_type == "lembas_cache":
-		# Mallorn Leaf-Wrapped Elven Lembas Waybread Shrine!
-		var m_leaf := mat(Color("#15803d"), 0.7, 0.05, Color("#22c55e"), 0.5)
-		var m_bread := mat(Color("#f4d06f"), 0.75, 0.0, Color("#fde047"), 0.4)
-		add_mesh(root, cyl(0.75, 0.85, 0.32, 10), mat(Color("#64748b"), 0.7, 0.1), Vector3(0.0, 0.16, 0.0))
-		add_mesh(root, box(Vector3(0.86, 0.28, 0.68)), m_leaf, Vector3(0.0, 0.46, 0.0))
-		add_mesh(root, box(Vector3(0.56, 0.22, 0.46)), m_bread, Vector3(0.0, 0.62, 0.0))
+		# Elven Lembas Waybread Table + Glowing Mallorn Leaf Bundle + Candles!
+		add_gltf(root, DUNGEON_DIR + "table_medium_decorated_A.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(0.62, 0.55, 0.62), Color("#cfe8d5"))
+		var m_leaf := mat(Color("#15803d"), 0.65, 0.05, Color("#22c55e"), 0.8)
+		var m_bread := mat(Color("#f4d06f"), 0.7, 0.0, Color("#fde047"), 0.6)
+		add_mesh(root, box(Vector3(0.76, 0.24, 0.58)), m_leaf, Vector3(0.0, 1.15, 0.0))
+		add_mesh(root, box(Vector3(0.48, 0.18, 0.40)), m_bread, Vector3(0.0, 1.28, 0.0))
 	else:
-		# Glowing Khazad-dûm Mithril Ore Vein!
-		var m_rock := mat(Color("#334155"), 0.85, 0.1)
+		# Glowing Khazad-dûm Mithril Ore Vein studded in KayKit Rubble!
+		add_gltf(root, DUNGEON_DIR + "rubble_large.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(0.68, 0.62, 0.68), Color("#64748b"))
 		var m_mith := mat(Color("#7dd3fc"), 0.12, 0.6, Color("#38bdf8"), 2.8)
-		add_mesh(root, sph(0.68, 8), m_rock, Vector3(0.0, 0.32, 0.0))
-		add_mesh(root, cyl(0.05, 0.22, 1.15, 6), m_mith, Vector3(0.0, 0.78, 0.0))
-		add_mesh(root, cyl(0.04, 0.18, 0.85, 6), m_mith, Vector3(-0.34, 0.58, 0.18), Vector3(16.0, 0.0, 28.0))
-		add_mesh(root, cyl(0.04, 0.16, 0.78, 6), m_mith, Vector3(0.32, 0.54, -0.14), Vector3(-18.0, 0.0, -26.0))
+		add_mesh(root, cyl(0.05, 0.24, 1.22, 6), m_mith, Vector3(0.0, 0.82, 0.0))
+		add_mesh(root, cyl(0.04, 0.19, 0.92, 6), m_mith, Vector3(-0.34, 0.60, 0.18), Vector3(16.0, 0.0, 28.0))
+		add_mesh(root, cyl(0.04, 0.17, 0.85, 6), m_mith, Vector3(0.32, 0.56, -0.14), Vector3(-18.0, 0.0, -26.0))
 	return root
 
 
@@ -264,21 +337,24 @@ static func build_pickup(kind: String) -> Node3D:
 		var m := mat(Color("#7dd3fc"), 0.1, 0.5, Color("#38bdf8"), 3.2)
 		add_mesh(root, cyl(0.02, 0.22, 0.62, 6), m, Vector3(0.0, 0.48, 0.0), Vector3.ZERO, false)
 	else:
-		var m := mat(Color("#fbbf24"), 0.18, 0.9, Color("#f59e0b"), 1.6)
-		add_mesh(root, cyl(0.24, 0.24, 0.08, 12), m, Vector3(0.0, 0.42, 0.0), Vector3(90.0, 0.0, 0.0), false)
+		# Real KayKit Spinning Gold Coin!
+		var coin := add_gltf(root, DUNGEON_DIR + "coin.gltf.glb", Vector3(0.0, 0.48, 0.0), Vector3(90.0, 0.0, 0.0), Vector3(1.85, 1.85, 1.85), Color.WHITE, Color("#f59e0b"), 0.85, false)
+		if coin == null:
+			var m := mat(Color("#fbbf24"), 0.18, 0.9, Color("#f59e0b"), 1.6)
+			add_mesh(root, cyl(0.24, 0.24, 0.08, 12), m, Vector3(0.0, 0.42, 0.0), Vector3(90.0, 0.0, 0.0), false)
 	return root
 
 
 static func build_portal_door(accent: Color) -> Node3D:
 	var root := Node3D.new()
-	var m_stone := mat(Color("#3b4252"), 0.78, 0.12)
-	var m_trim := mat(accent, 0.22, 0.75, accent, 1.2)
-	var m_field := mat(accent, 0.1, 0.1, accent, 2.8, 0.58)
-	add_mesh(root, box(Vector3(0.70, 3.6, 0.75)), m_stone, Vector3(-1.55, 1.8, 0.0))
-	add_mesh(root, box(Vector3(0.70, 3.6, 0.75)), m_stone, Vector3(1.55, 1.8, 0.0))
-	add_mesh(root, box(Vector3(3.9, 0.65, 0.88)), m_stone, Vector3(0.0, 3.72, 0.0))
-	add_mesh(root, box(Vector3(3.5, 0.18, 0.94)), m_trim, Vector3(0.0, 3.42, 0.0))
-	add_mesh(root, box(Vector3(2.45, 3.25, 0.14)), m_field, Vector3(0.0, 1.68, 0.0), Vector3.ZERO, false)
+	var arch := add_gltf(root, DUNGEON_DIR + "wall_doorway.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.08, 1.05, 1.08), Color("#b4bfcc"))
+	if arch == null:
+		var m_stone := mat(Color("#3b4252"), 0.78, 0.12)
+		add_mesh(root, box(Vector3(0.70, 3.6, 0.75)), m_stone, Vector3(-1.55, 1.8, 0.0))
+		add_mesh(root, box(Vector3(0.70, 3.6, 0.75)), m_stone, Vector3(1.55, 1.8, 0.0))
+		add_mesh(root, box(Vector3(3.9, 0.65, 0.88)), m_stone, Vector3(0.0, 3.72, 0.0))
+	var m_field := mat(accent, 0.1, 0.1, accent, 2.8, 0.56)
+	add_mesh(root, box(Vector3(2.25, 3.05, 0.14)), m_field, Vector3(0.0, 1.60, 0.0), Vector3.ZERO, false)
 	var pl := OmniLight3D.new()
 	pl.position = Vector3(0.0, 2.0, 0.8)
 	pl.light_color = accent
@@ -291,43 +367,38 @@ static func build_portal_door(accent: Color) -> Node3D:
 static func build_room_pedestal(kind: String, accent: Color) -> Node3D:
 	var root := Node3D.new()
 	if kind == "boon":
-		# Floating Valar Starlight Relic above Carved Stone Altar
-		add_mesh(root, cyl(0.68, 0.92, 0.85, 10), mat(Color("#475569"), 0.65, 0.15), Vector3(0.0, 0.42, 0.0))
-		var orb := add_mesh(root, sph(0.46, 14), mat(accent, 0.1, 0.2, accent, 3.4), Vector3(0.0, 1.65, 0.0), Vector3.ZERO, false)
+		# Floating Valar Starlight Relic above KayKit Carved Stone Pedestal
+		add_gltf(root, DUNGEON_DIR + "column.gltf.glb", Vector3.ZERO, Vector3.ZERO, Vector3(1.15, 0.72, 1.15), Color("#cbd5e1"))
+		var orb := add_mesh(root, sph(0.46, 14), mat(accent, 0.1, 0.2, accent, 3.4), Vector3(0.0, 1.75, 0.0), Vector3.ZERO, false)
 		orb.name = "Spinner"
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.62
 		ring.outer_radius = 0.72
-		var r_n := add_mesh(root, ring, mat(Color.WHITE, 0.1, 0.2, accent, 2.8), Vector3(0.0, 1.65, 0.0), Vector3(45.0, 0.0, 0.0), false)
+		var r_n := add_mesh(root, ring, mat(Color.WHITE, 0.1, 0.2, accent, 2.8), Vector3(0.0, 1.75, 0.0), Vector3(45.0, 0.0, 0.0), false)
 		r_n.name = "OrbRing"
 	elif kind == "hobbit":
-		# Warm Shire Campfire + Cast-Iron Stew Pot + Supply Packs + Hobbit Guide!
+		# Warm Shire Campfire + KayKit Stacked Crates & Barrels + Real KayKit Hobbit Ally!
 		var m_log := mat(Color("#4a2d18"), 0.9, 0.0)
 		add_mesh(root, cyl(0.10, 0.10, 1.15, 6), m_log, Vector3(0.0, 0.14, 0.0), Vector3(90.0, 35.0, 0.0))
 		add_mesh(root, cyl(0.10, 0.10, 1.15, 6), m_log, Vector3(0.0, 0.14, 0.0), Vector3(90.0, -35.0, 0.0))
 		add_mesh(root, sph(0.34, 8), mat(Color("#ff7024"), 0.1, 0.0, Color("#ff6a1a"), 3.6), Vector3(0.0, 0.36, 0.0), Vector3.ZERO, false)
-		add_mesh(root, cyl(0.32, 0.26, 0.42, 10), mat(Color("#1f2937"), 0.45, 0.75), Vector3(0.0, 0.86, 0.0))
+		add_gltf(root, DUNGEON_DIR + "barrel_small_stack.gltf.glb", Vector3(1.55, 0.0, -0.45), Vector3(0.0, -25.0, 0.0), Vector3(0.65, 0.65, 0.65))
+		add_gltf(root, DUNGEON_DIR + "crates_stacked.gltf.glb", Vector3(0.65, 0.0, -1.65), Vector3(0.0, 18.0, 0.0), Vector3(0.55, 0.55, 0.55))
 		var hobbit_rig: Node3D = RigScript.new()
-		hobbit_rig.build_enemy("frodo", Color("#2f6f5e"), accent, 0.88, false)
-		hobbit_rig.position = Vector3(-1.35, 0.0, -0.35)
+		hobbit_rig.build_enemy("frodo", Color("#2f6f5e"), accent, 1.0, false)
+		hobbit_rig.position = Vector3(-1.45, 0.0, -0.35)
 		root.add_child(hobbit_rig)
 	elif kind == "shop":
-		# Merry & Pippin's Wooden Second Breakfast Supply Cart with Spoked Wheels & Goods!
-		var m_wood := mat(Color("#6b4423"), 0.82, 0.04)
-		var m_cloth := mat(Color("#d97706"), 0.85, 0.0)
-		var m_wheel := mat(Color("#3a2210"), 0.85, 0.05)
-		add_mesh(root, box(Vector3(3.2, 0.85, 1.75)), m_wood, Vector3(0.0, 1.02, 0.0))
-		add_mesh(root, box(Vector3(3.35, 0.18, 1.95)), m_cloth, Vector3(0.0, 2.55, 0.0))
-		add_mesh(root, cyl(0.07, 0.07, 1.4, 6), m_wood, Vector3(-1.45, 1.85, -0.78))
-		add_mesh(root, cyl(0.07, 0.07, 1.4, 6), m_wood, Vector3(1.45, 1.85, -0.78))
-		add_mesh(root, cyl(0.07, 0.07, 1.4, 6), m_wood, Vector3(-1.45, 1.85, 0.78))
-		add_mesh(root, cyl(0.07, 0.07, 1.4, 6), m_wood, Vector3(1.45, 1.85, 0.78))
-		for wx in [-1.15, 1.15]:
-			for wz in [-0.94, 0.94]:
-				add_mesh(root, cyl(0.55, 0.55, 0.14, 12), m_wheel, Vector3(wx, 0.55, wz), Vector3(90.0, 0.0, 0.0))
-		# Barrels & crates inside cart
-		add_mesh(root, cyl(0.32, 0.32, 0.75, 10), mat(Color("#854d0e"), 0.8, 0.05), Vector3(-0.75, 1.75, 0.0))
-		add_mesh(root, box(Vector3(0.75, 0.65, 0.75)), mat(Color("#15803d"), 0.75, 0.0), Vector3(0.65, 1.72, 0.0))
+		# Merry & Pippin's Second Breakfast Supply Stand (KayKit Table, Crates, Barrels, Gold Coins & Hobbit Merchant!)
+		add_gltf(root, DUNGEON_DIR + "table_medium_decorated_A.gltf.glb", Vector3(0.0, 0.0, 0.0), Vector3.ZERO, Vector3(1.45, 0.85, 0.95))
+		add_gltf(root, DUNGEON_DIR + "coin_stack_large.gltf.glb", Vector3(-0.75, 1.55, 0.15), Vector3.ZERO, Vector3(0.45, 0.45, 0.45), Color.WHITE, Color("#fbbf24"), 0.45)
+		add_gltf(root, DUNGEON_DIR + "chest_gold.glb", Vector3(0.75, 1.55, 0.05), Vector3(0.0, -20.0, 0.0), Vector3(0.50, 0.50, 0.50))
+		add_gltf(root, DUNGEON_DIR + "crates_stacked.gltf.glb", Vector3(-2.15, 0.0, -0.45), Vector3(0.0, 22.0, 0.0), Vector3(0.72, 0.72, 0.72))
+		add_gltf(root, DUNGEON_DIR + "barrel_small_stack.gltf.glb", Vector3(2.15, 0.0, -0.40), Vector3(0.0, -20.0, 0.0), Vector3(0.72, 0.72, 0.72))
+		var merch_rig: Node3D = RigScript.new()
+		merch_rig.build_enemy("sam", Color("#c29b6d"), accent, 1.0, false)
+		merch_rig.position = Vector3(0.0, 0.0, -1.25)
+		root.add_child(merch_rig)
 	var pl := OmniLight3D.new()
 	pl.position = Vector3(0.0, 2.4, 0.4)
 	pl.light_color = accent
@@ -346,11 +417,9 @@ static func build_hazard(h_type: String, rad: float) -> Node3D:
 	elif h_type == "morgul_curse":
 		add_mesh(root, cyl(rad, rad, 0.10, 18), mat(Color("#14b8a6"), 0.15, 0.1, Color("#2dd4bf"), 2.2, 0.55), Vector3(0.0, 0.04, 0.0), Vector3.ZERO, false)
 	else:
-		# Medieval Iron Spike Trap Grate with real protruding 3D iron spikes!
-		add_mesh(root, cyl(rad, rad, 0.08, 16), mat(Color("#1e293b"), 0.5, 0.8), Vector3(0.0, 0.04, 0.0), Vector3.ZERO, false)
-		var m_spike := mat(Color("#94a3b8"), 0.25, 0.9)
-		for i in range(9):
-			var ang := float(i) * TAU / 9.0
-			var dist := rad * (0.42 if i % 2 == 0 else 0.72)
-			add_mesh(root, cyl(0.01, 0.09, 0.58, 6), m_spike, Vector3(cos(ang) * dist, 0.32, sin(ang) * dist))
+		# Real KayKit Dungeon Iron Spike Trap Floor Tile!
+		var sc := rad / 2.05
+		var sp := add_gltf(root, DUNGEON_DIR + "floor_tile_big_spikes.glb", Vector3(0.0, 0.05, 0.0), Vector3.ZERO, Vector3(sc, 0.65, sc))
+		if sp == null:
+			add_mesh(root, cyl(rad, rad, 0.08, 16), mat(Color("#1e293b"), 0.5, 0.8), Vector3(0.0, 0.04, 0.0), Vector3.ZERO, false)
 	return root

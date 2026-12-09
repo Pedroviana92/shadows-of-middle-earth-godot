@@ -70,13 +70,14 @@ func _run_all_tests() -> void:
 	var onb_panel: PanelContainer = hub_ui.onboarding_panel
 	_assert(onb_panel.visible and onb_panel.get_parent().get_parent().anchor_left >= 0.9, "Onboarding panel docked cleanly at top-right")
 
-	# Verify articulated 3D Hero rig joints & real leg/arm stride animation!
+	# Verify real CC0 KayKit 41-bone Skeleton3D + AnimationPlayer + BoneAttachment3D weapons!
 	var hero: CharacterBody3D = hub.hero
-	_assert(hero.rig != null and hero.rig.leg_l != null and hero.rig.leg_r != null and hero.rig.arm_r != null and hero.rig.cloak_pivot != null, "Hero has full articulated 3D skeleton (hips/torso/legs/arms/cloak/weapon)")
-	var leg_before: float = hero.rig.leg_l.rotation.x
+	_assert(hero.rig != null and hero.rig.has_kaykit_rig and hero.rig.skel != null and hero.rig.anim_player != null and hero.rig.weapon_socket != null, "Hero uses real KayKit 3D Skeleton3D (%d bones) + AnimationPlayer + BoneAttachment3D weapon" % (hero.rig.skel.get_bone_count() if hero.rig.skel != null else 0))
 	hero.rig.update_animation(0.12, 1.0, 0.0, false, 0.0)
-	var leg_after: float = hero.rig.leg_l.rotation.x
-	_assert(absf(leg_after - leg_before) > 0.2, "Running animates real articulated 3D leg stride (delta=%.2f rad)" % absf(leg_after - leg_before))
+	_assert(hero.rig.current_anim == "Running_A" and hero.rig.anim_player.is_playing(), "Running drives real keyframed KayKit skeletal animation ('%s')" % hero.rig.current_anim)
+	hero.rig.trigger_attack(0, 0.32)
+	hero.rig.update_animation(0.05, 0.0, 0.0, false, 0.0)
+	_assert("Attack" in hero.rig.current_anim or "Shoot" in hero.rig.current_anim or "Spellcast" in hero.rig.current_anim, "Attacking triggers real keyframed KayKit combat clip ('%s')" % hero.rig.current_anim)
 
 	# Verify Legolas Bow fires real 3D feathered arrows hitting 3D wobbling Training Dummy!
 	save_mgr.current_save["selected_hero_id"] = "legolas"
