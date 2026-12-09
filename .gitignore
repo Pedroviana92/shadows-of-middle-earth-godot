@@ -1,0 +1,7 @@
+# Godot 4 ignores
+.godot/
+builds/
+*.translation
+.DS_Store
+*.tmp
+*.log
