@@ -119,6 +119,19 @@ func spawn_shockwave(pos: Vector2, max_radius: float, color: Color, duration: fl
 	queue_redraw()
 
 
+func spawn_ring(pos: Vector2, max_radius: float, color: Color, line_width: float = 5.0, duration: float = 0.4) -> void:
+	spawn_shockwave(pos, max_radius, color, duration, line_width)
+
+
+func spawn_slash_arc(pos: Vector2, angle: float, radius: float, spread: float, color: Color) -> void:
+	spawn_grand_slash(pos, angle, radius, spread, color, Color.WHITE, 0.28, 1.0)
+
+
+func spawn_damage_number(pos: Vector2, amount: int, is_crit: bool, color: Color) -> void:
+	var txt := ("%d!" % amount) if is_crit else str(amount)
+	spawn_text(pos, txt, color, 20 if is_crit else 15, is_crit)
+
+
 func spawn_burst(pos: Vector2, color: Color, count: int = 16, speed: float = 220.0, size: float = 4.5, life: float = 0.42) -> void:
 	for i in range(count):
 		var ang := randf() * TAU

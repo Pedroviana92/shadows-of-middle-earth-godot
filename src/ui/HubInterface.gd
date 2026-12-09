@@ -61,36 +61,31 @@ func _build_hud() -> void:
 	tl.add_child(main_h)
 
 	var ctrl_panel := PanelContainer.new()
-	ctrl_panel.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.05, 0.06, 0.11, 0.82), Color("#c9a14a", 0.35), 6, 8))
+	ctrl_panel.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.05, 0.06, 0.11, 0.82), Color("#c9a14a", 0.35), 6, 7))
 	tl.add_child(ctrl_panel)
 	controls_lbl = Label.new()
-	controls_lbl.add_theme_font_size_override("font_size", 12)
+	controls_lbl.add_theme_font_size_override("font_size", 11.5)
 	controls_lbl.add_theme_color_override("font_color", Color("#e2e8f0"))
 	ctrl_panel.add_child(controls_lbl)
 
-	onboarding_panel = PanelContainer.new()
-	onboarding_panel.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.08, 0.14, 0.9), Color("#fde047", 0.65), 8, 10))
-	onboarding_panel.custom_minimum_size = Vector2(360, 0)
-	tl.add_child(onboarding_panel)
-	onboarding_box = VBoxContainer.new()
-	onboarding_box.add_theme_constant_override("separation", 6)
-	onboarding_panel.add_child(onboarding_box)
-
-	# Top-Right Currency + Quick Nav Buttons
+	# Top-Right Currency + Quick Nav Buttons + Onboarding Checklist (docked cleanly inside right edge so nothing ever clips or overlaps the hero!)
 	var tr := VBoxContainer.new()
-	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tr.position = Vector2(-560, 14)
-	tr.custom_minimum_size = Vector2(542, 0)
-	tr.add_theme_constant_override("separation", 8)
+	tr.anchor_left = 1.0
+	tr.anchor_right = 1.0
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tr.offset_left = -520
+	tr.offset_right = -14
+	tr.offset_top = 12
+	tr.add_theme_constant_override("separation", 6)
 	hud_root.add_child(tr)
 
 	var top_btns := HBoxContainer.new()
 	top_btns.alignment = BoxContainer.ALIGNMENT_END
-	top_btns.add_theme_constant_override("separation", 8)
+	top_btns.add_theme_constant_override("separation", 6)
 	tr.add_child(top_btns)
 
 	mithril_lbl = Label.new()
-	mithril_lbl.add_theme_font_size_override("font_size", 14)
+	mithril_lbl.add_theme_font_size_override("font_size", 13)
 	mithril_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
 	top_btns.add_child(mithril_lbl)
 
@@ -102,24 +97,38 @@ func _build_hud() -> void:
 	]:
 		var b := Button.new()
 		b.text = pair[0]
+		b.add_theme_font_size_override("font_size", 12)
 		UITheme.style_button(b, false)
 		b.pressed.connect(pair[1])
 		top_btns.add_child(b)
 
 	var nav_row := HBoxContainer.new()
 	nav_row.alignment = BoxContainer.ALIGNMENT_END
-	nav_row.add_theme_constant_override("separation", 6)
+	nav_row.add_theme_constant_override("separation", 5)
 	tr.add_child(nav_row)
 
 	for st_btn in [
 		["⚔ Council", "heroes"], ["🗡 Armory", "weapons"], ["✦ Mirror", "mirror"],
-		["💍 Ring", "one_ring"], ["📜 Chronicle", "codex"], ["➔ Embark", "embark"],
+		["💍 Ring", "one_ring"], ["📜 Codex", "codex"], ["➔ Embark", "embark"],
 	]:
 		var nb := Button.new()
 		nb.text = st_btn[0]
+		nb.add_theme_font_size_override("font_size", 12)
 		UITheme.style_button(nb, st_btn[1] == "embark")
 		nb.pressed.connect(func(): GameEvents.station_requested.emit(st_btn[1]))
 		nav_row.add_child(nb)
+
+	# Compact Onboarding Checklist docked safely at far top-right below nav buttons (never clips or overlaps hero!)
+	var ob_align := HBoxContainer.new()
+	ob_align.alignment = BoxContainer.ALIGNMENT_END
+	tr.add_child(ob_align)
+	onboarding_panel = PanelContainer.new()
+	onboarding_panel.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.08, 0.14, 0.92), Color("#fde047", 0.7), 8, 8))
+	onboarding_panel.custom_minimum_size = Vector2(290, 0)
+	ob_align.add_child(onboarding_panel)
+	onboarding_box = VBoxContainer.new()
+	onboarding_box.add_theme_constant_override("separation", 4)
+	onboarding_panel.add_child(onboarding_box)
 
 	# Bottom-Left Hero Portrait + Active Hero x Weapon Special Readout
 	var bl := PanelContainer.new()
@@ -261,20 +270,21 @@ func _refresh_onboarding() -> void:
 		return
 	onboarding_panel.visible = true
 	var t := Label.new()
-	t.text = "✦ PREPARE IN RIVENDELL TO HALT SAURON'S RETURN"
-	t.add_theme_font_size_override("font_size", 12)
+	t.text = "✦ PREPARE FOR THE QUEST"
+	t.add_theme_font_size_override("font_size", 11)
 	t.add_theme_color_override("font_color", Color("#fde047"))
 	onboarding_box.add_child(t)
 
 	var p_hero: bool = ob.get("picked_hero", false)
 	var p_weap: bool = ob.get("picked_weapon", false)
 	for step in [
-		[p_hero, "1. Pick Character (Fellowship Council · West)", "heroes"],
-		[p_weap, "2. Pick Weapon (Armory · East) & Test on Dummy", "weapons"],
-		[false, "3. Embark Through Northern Gates", "embark"],
+		[p_hero, "1. Pick Character (Council)", "heroes"],
+		[p_weap, "2. Pick Weapon (Armory)", "weapons"],
+		[false, "3. Embark Through Gates", "embark"],
 	]:
 		var b := Button.new()
 		b.text = ("%s %s" % ["✓" if step[0] else "➔", step[1]])
+		b.add_theme_font_size_override("font_size", 12)
 		UITheme.style_button(b, false, Color("#4ade80") if step[0] else Color("#fde047"))
 		b.pressed.connect(func(): GameEvents.station_requested.emit(step[2]))
 		onboarding_box.add_child(b)
@@ -352,6 +362,8 @@ func open_station_modal(station_id: String) -> void:
 		open_one_ring_modal()
 	elif station_id == "codex":
 		open_codex_modal()
+	elif station_id == "controls":
+		open_controls_modal()
 	elif station_id == "embark":
 		_handle_embark_click()
 
@@ -373,12 +385,15 @@ func _handle_embark_click() -> void:
 		if hub_ref != null:
 			hub_ref.refresh_onboarding_target()
 		refresh_hud()
-	show_toast("✦ Ready for Phase 2–3 Dungeon Combat! Test all Hero × Weapon Specials on the Dummy meanwhile!", Color("#86efac"))
+	AudioManager.play_sfx("boon")
 	GameEvents.embark_requested.emit()
 
 
 func open_heroes_modal() -> void:
 	var save := SaveManager.current_save
+	if not bool(save["onboarding"].get("picked_hero", false)):
+		save["onboarding"]["picked_hero"] = true
+		SaveManager.persist()
 	var unlocked: Array = save["unlocked_heroes"]
 	_open_modal_base("heroes", "RIVENDELL • FELLOWSHIP COUNCIL", "Choose Your Hero (%d / %d Unlocked)" % [unlocked.size(), DataRegistry.HEROES.size()])
 
@@ -425,6 +440,9 @@ func open_heroes_modal() -> void:
 
 func open_weapons_modal() -> void:
 	var save := SaveManager.current_save
+	if not bool(save["onboarding"].get("picked_weapon", false)):
+		save["onboarding"]["picked_weapon"] = true
+		SaveManager.persist()
 	var hero := DataRegistry.get_hero(String(save["selected_hero_id"]))
 	var unlocked: Array = save["unlocked_weapons"]
 	_open_modal_base("weapons", "RIVENDELL • ARMORY OF THE LAST HOMELY HOUSE", "Choose Weapon for %s (%d / %d Unlocked)" % [hero["name"], unlocked.size(), DataRegistry.WEAPONS.size()])

@@ -1,0 +1,815 @@
+extends CanvasLayer
+## Complete In-Run HUD & Modals for Shadows of Middle-earth (Godot 4.7 Edition):
+## - Live HP / Shield / Death Defiances / Cooldowns / Gold / Mithril / Boon Pills
+## - Boss / Multi-Nazgûl Bars + Frodo & Sam Ally HP Bars + Live Fog-of-War Minimap
+## - Valar Boon Draft Modal (Rarity-scaled Current -> Next stats + Movesets + Special Evolutions)
+## - Hobbit Camp Modal + Act-Scaled Merry & Pippin Shire Supply Cart Modal
+## - Pause & Build Inspector (Esc / Tab / C) + Run Victory / Defeat Summary Modal
+
+const RunCatalog := preload("res://src/data/RunCatalog.gd")
+
+var run_ref: Node2D = null
+var hud_root: Control
+var modal_backdrop: ColorRect
+var modal_holder: CenterContainer
+var current_modal_kind: String = ""
+
+# HUD widgets
+var controls_lbl: Label
+var room_lbl: Label
+var resources_lbl: Label
+var hero_name_lbl: Label
+var hp_bar: ProgressBar
+var hp_lbl: Label
+var shield_lbl: Label
+var lives_lbl: Label
+var cd_lbl: Label
+var boons_row: HFlowContainer
+var boss_box: VBoxContainer
+var allies_box: VBoxContainer
+var interact_btn: Button
+var banner_panel: PanelContainer
+var banner_title: Label
+var banner_sub: Label
+var banner_timer: float = 0.0
+var toast_lbl: Label
+var toast_timer: float = 0.0
+var minimap_ctrl: Control
+
+
+class MinimapView extends Control:
+	var run_node: Node2D = null
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.05, 0.08, 0.86))
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#94a3b8", 0.45), false, 1.5)
+		if run_node == null or not is_instance_valid(run_node):
+			return
+		var cols: int = 16
+		var rows: int = 12
+		var fog: PackedByteArray = run_node.fog_grid
+		var cw := size.x / float(cols)
+		var ch := size.y / float(rows)
+		for y in range(rows):
+			for x in range(cols):
+				var idx := y * cols + x
+				if idx < fog.size() and fog[idx] == 1:
+					draw_rect(Rect2(float(x) * cw, float(y) * ch, cw, ch), Color("#334155", 0.72))
+
+		var hw: float = maxf(1.0, run_node.arena_half.x)
+		var hh: float = maxf(1.0, run_node.arena_half.y)
+		# Doors
+		for d in run_node.doors:
+			var p: Vector2 = _map_pt(d["pos"], hw, hh)
+			draw_circle(p, 4.0, d.get("color", Color("#fbbf24")))
+		# Unopened caches
+		for c in run_node.caches:
+			if not bool(c["opened"]):
+				draw_circle(_map_pt(c["pos"], hw, hh), 3.0, Color("#7dd3fc"))
+		# Enemies & Bosses
+		for e in run_node.active_enemies:
+			if is_instance_valid(e) and e.get("alive"):
+				draw_circle(_map_pt(e.global_position, hw, hh), 3.0 if e.get("is_miniboss") else 2.2, Color("#fbbf24") if e.get("is_miniboss") else Color("#ef4444"))
+		for b in run_node.active_bosses:
+			if is_instance_valid(b) and b.get("alive"):
+				draw_circle(_map_pt(b.global_position, hw, hh), 4.5, Color("#ff491c"))
+		# Hero
+		if is_instance_valid(run_node.hero):
+			draw_circle(_map_pt(run_node.hero.global_position, hw, hh), 3.6, Color("#4ade80"))
+
+	func _map_pt(world_pos: Vector2, hw: float, hh: float) -> Vector2:
+		var nx := clampf((world_pos.x + hw) / (hw * 2.0), 0.04, 0.96)
+		var ny := clampf((world_pos.y + hh) / (hh * 2.0), 0.04, 0.96)
+		return Vector2(nx * size.x, ny * size.y)
+
+
+func _ready() -> void:
+	layer = 12
+	_build_hud()
+	_build_modal_layer()
+
+	GameEvents.chamber_banner_requested.connect(_on_banner)
+	GameEvents.toast_requested.connect(_on_toast)
+	GameEvents.boon_draft_requested.connect(open_boon_modal)
+	GameEvents.hobbit_camp_requested.connect(open_hobbit_modal)
+	GameEvents.shire_shop_requested.connect(open_shop_modal)
+	GameEvents.run_pause_toggled.connect(_on_pause_toggled)
+	GameEvents.run_finished.connect(open_summary_modal)
+	GameEvents.input_scheme_changed.connect(func(_s): _refresh_controls_text())
+
+
+func _process(delta: float) -> void:
+	if not visible or run_ref == null or not is_instance_valid(run_ref):
+		return
+	_refresh_live_hud()
+	if banner_timer > 0.0:
+		banner_timer -= delta
+		banner_panel.modulate.a = clampf(banner_timer, 0.0, 1.0)
+		if banner_timer <= 0.0:
+			banner_panel.visible = false
+	if toast_timer > 0.0:
+		toast_timer -= delta
+		toast_lbl.modulate.a = clampf(toast_timer, 0.0, 1.0)
+		if toast_timer <= 0.0:
+			toast_lbl.visible = false
+	if minimap_ctrl != null:
+		minimap_ctrl.run_node = run_ref
+		minimap_ctrl.queue_redraw()
+
+
+func _build_hud() -> void:
+	hud_root = Control.new()
+	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hud_root)
+
+	# TOP-LEFT: Compact Adaptive Controls Pill
+	var ctrl_panel := PanelContainer.new()
+	ctrl_panel.position = Vector2(16.0, 14.0)
+	ctrl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.13, 0.84), Color("#475569"), 1, 8))
+	hud_root.add_child(ctrl_panel)
+	controls_lbl = UITheme.make_label("", 12, UITheme.COL_TEXT)
+	ctrl_panel.add_child(controls_lbl)
+	_refresh_controls_text()
+
+	# TOP-RIGHT: Act / Chamber + Gold / Mithril + Quick Buttons + Live Minimap
+	var tr_vbox := VBoxContainer.new()
+	tr_vbox.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tr_vbox.offset_left = -350.0
+	tr_vbox.offset_right = -16.0
+	tr_vbox.offset_top = 14.0
+	tr_vbox.offset_bottom = 260.0
+	tr_vbox.add_theme_constant_override("separation", 6)
+	tr_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(tr_vbox)
+
+	var status_panel := PanelContainer.new()
+	status_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.13, 0.88), UITheme.COL_GOLD, 1, 8))
+	tr_vbox.add_child(status_panel)
+	var sp_v := VBoxContainer.new()
+	sp_v.add_theme_constant_override("separation", 4)
+	status_panel.add_child(sp_v)
+	room_lbl = UITheme.make_label("Act I • Chamber 1/4", 13, UITheme.COL_GOLD_BRIGHT)
+	room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sp_v.add_child(room_lbl)
+	resources_lbl = UITheme.make_label("🪙 15g   💎 0 Mithril", 13, UITheme.COL_MITHRIL)
+	resources_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sp_v.add_child(resources_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	btn_row.add_theme_constant_override("separation", 6)
+	tr_vbox.add_child(btn_row)
+
+	var build_btn := UITheme.make_button("📜 Build (Tab)", false, Color("#60a5fa"))
+	build_btn.custom_minimum_size = Vector2(118.0, 30.0)
+	build_btn.pressed.connect(func():
+		if run_ref != null and not run_ref.run_over:
+			run_ref.set_run_paused(not run_ref.is_paused)
+	)
+	btn_row.add_child(build_btn)
+
+	var mute_btn := UITheme.make_button("🔊", false, Color("#94a3b8"))
+	mute_btn.custom_minimum_size = Vector2(40.0, 30.0)
+	mute_btn.pressed.connect(func():
+		var m := AudioManager.toggle_mute()
+		mute_btn.text = "🔇" if m else "🔊"
+	)
+	btn_row.add_child(mute_btn)
+
+	var pause_btn := UITheme.make_button("☰ Pause", false, UITheme.COL_GOLD)
+	pause_btn.custom_minimum_size = Vector2(86.0, 30.0)
+	pause_btn.pressed.connect(func():
+		if run_ref != null and not run_ref.run_over:
+			run_ref.set_run_paused(not run_ref.is_paused)
+	)
+	btn_row.add_child(pause_btn)
+
+	var mm_wrap := HBoxContainer.new()
+	mm_wrap.alignment = BoxContainer.ALIGNMENT_END
+	mm_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr_vbox.add_child(mm_wrap)
+	minimap_ctrl = MinimapView.new()
+	minimap_ctrl.custom_minimum_size = Vector2(164.0, 114.0)
+	minimap_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mm_wrap.add_child(minimap_ctrl)
+
+	# TOP-CENTER: Boss Bar(s) + Frodo & Sam Ally Bars + Chamber Banner
+	var tc_vbox := VBoxContainer.new()
+	tc_vbox.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	tc_vbox.offset_left = -280.0
+	tc_vbox.offset_right = 280.0
+	tc_vbox.offset_top = 14.0
+	tc_vbox.offset_bottom = 240.0
+	tc_vbox.add_theme_constant_override("separation", 6)
+	tc_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(tc_vbox)
+
+	boss_box = VBoxContainer.new()
+	boss_box.add_theme_constant_override("separation", 4)
+	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tc_vbox.add_child(boss_box)
+
+	allies_box = VBoxContainer.new()
+	allies_box.add_theme_constant_override("separation", 4)
+	allies_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tc_vbox.add_child(allies_box)
+
+	banner_panel = PanelContainer.new()
+	banner_panel.visible = false
+	banner_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.04, 0.06, 0.10, 0.90), UITheme.COL_GOLD, 2, 10))
+	tc_vbox.add_child(banner_panel)
+	var b_v := VBoxContainer.new()
+	banner_panel.add_child(b_v)
+	banner_title = UITheme.make_label("", 19, UITheme.COL_GOLD_BRIGHT)
+	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_v.add_child(banner_title)
+	banner_sub = UITheme.make_label("", 13, UITheme.COL_TEXT)
+	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_v.add_child(banner_sub)
+
+	# BOTTOM-LEFT: Hero Vitals + Cooldowns + Boon Pills
+	var bl_panel := PanelContainer.new()
+	bl_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bl_panel.offset_left = 16.0
+	bl_panel.offset_right = 430.0
+	bl_panel.offset_top = -172.0
+	bl_panel.offset_bottom = -14.0
+	bl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.13, 0.90), UITheme.COL_GOLD, 1, 10))
+	hud_root.add_child(bl_panel)
+
+	var bl_v := VBoxContainer.new()
+	bl_v.add_theme_constant_override("separation", 5)
+	bl_panel.add_child(bl_v)
+
+	var top_vitals := HBoxContainer.new()
+	top_vitals.add_theme_constant_override("separation", 10)
+	bl_v.add_child(top_vitals)
+	hero_name_lbl = UITheme.make_label("Aragorn • Longsword", 14, UITheme.COL_GOLD_BRIGHT)
+	hero_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_vitals.add_child(hero_name_lbl)
+	lives_lbl = UITheme.make_label("", 13, Color("#fbbf24"))
+	top_vitals.add_child(lives_lbl)
+
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 8)
+	bl_v.add_child(hp_row)
+	hp_bar = ProgressBar.new()
+	hp_bar.custom_minimum_size = Vector2(215.0, 18.0)
+	hp_bar.show_percentage = false
+	var sb_fill := StyleBoxFlat.new()
+	sb_fill.bg_color = Color("#dc2626")
+	sb_fill.corner_radius_top_left = 4
+	sb_fill.corner_radius_top_right = 4
+	sb_fill.corner_radius_bottom_left = 4
+	sb_fill.corner_radius_bottom_right = 4
+	hp_bar.add_theme_stylebox_override("fill", sb_fill)
+	hp_row.add_child(hp_bar)
+	hp_lbl = UITheme.make_label("115 / 115", 13, Color.WHITE)
+	hp_row.add_child(hp_lbl)
+	shield_lbl = UITheme.make_label("", 13, Color("#38bdf8"))
+	hp_row.add_child(shield_lbl)
+
+	cd_lbl = UITheme.make_label("RMB Special: READY  |  Q Cast: READY  |  Space Dash: READY", 12, UITheme.COL_MUTED)
+	bl_v.add_child(cd_lbl)
+
+	boons_row = HFlowContainer.new()
+	boons_row.add_theme_constant_override("h_separation", 4)
+	boons_row.add_theme_constant_override("v_separation", 4)
+	bl_v.add_child(boons_row)
+
+	# BOTTOM-CENTER: Contextual Interact Button + Toast
+	var bc_vbox := VBoxContainer.new()
+	bc_vbox.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bc_vbox.offset_left = -240.0
+	bc_vbox.offset_right = 240.0
+	bc_vbox.offset_top = -124.0
+	bc_vbox.offset_bottom = -18.0
+	bc_vbox.alignment = BoxContainer.ALIGNMENT_END
+	bc_vbox.add_theme_constant_override("separation", 8)
+	bc_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(bc_vbox)
+
+	toast_lbl = UITheme.make_label("", 14, UITheme.COL_GOLD_BRIGHT)
+	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_lbl.visible = false
+	bc_vbox.add_child(toast_lbl)
+
+	interact_btn = UITheme.make_button("[E] Interact", true, UITheme.COL_GOLD)
+	interact_btn.visible = false
+	interact_btn.custom_minimum_size = Vector2(320.0, 42.0)
+	interact_btn.pressed.connect(func():
+		if run_ref != null:
+			run_ref.trigger_nearby_interaction()
+	)
+	bc_vbox.add_child(interact_btn)
+
+
+func _build_modal_layer() -> void:
+	modal_backdrop = ColorRect.new()
+	modal_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal_backdrop.color = Color(0.02, 0.03, 0.06, 0.80)
+	modal_backdrop.visible = false
+	add_child(modal_backdrop)
+
+	modal_holder = CenterContainer.new()
+	modal_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal_backdrop.add_child(modal_holder)
+
+
+func _refresh_controls_text() -> void:
+	var s := InputDeviceManager.get_scheme()
+	controls_lbl.text = "%s Move • %s Attack (Hold)\n%s Spec • %s Cast • %s Dash • %s Use" % [
+		s["move"], s["attack"], s["special"], s["cast"], s["dash"], s["interact"]
+	]
+
+
+func _refresh_live_hud() -> void:
+	var hero: CharacterBody2D = run_ref.hero
+	if not is_instance_valid(hero):
+		return
+	var biome_short := String(run_ref.current_biome.get("short_name", "Moria"))
+	var wave_str := " • Wave %d/%d" % [run_ref.current_wave_idx, run_ref.total_waves] if run_ref.chamber_kind == "combat" and not run_ref.room_cleared else ""
+	room_lbl.text = "Act %d: %s • Chamber %d/4%s" % [run_ref.act_index + 1, biome_short, run_ref.chamber_in_act, wave_str]
+	resources_lbl.text = "🪙 %dg   💎 %d Mithril   ☠ %d" % [run_ref.gold, run_ref.mithril_earned, run_ref.kills]
+
+	hero_name_lbl.text = "%s • %s" % [String(hero.hero_data["name"]), String(hero.weapon_data["short_name"])]
+	lives_lbl.text = "🔥".repeat(maxi(0, hero.death_defiances))
+	hp_bar.max_value = maxf(1.0, float(hero.max_hp))
+	hp_bar.value = float(hero.hp)
+	hp_lbl.text = "%d / %d" % [hero.hp, hero.max_hp]
+	shield_lbl.text = ("🛡 +%d" % hero.shield) if hero.shield > 0 else ""
+
+	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
+	var ca_txt := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
+	var da_txt := "READY" if hero.dash_cd <= 0.0 else "%.1fs" % hero.dash_cd
+	var ring_txt := ""
+	if bool(SaveManager.current_save.get("one_ring_unlocked", false)) and bool(SaveManager.current_save.get("equip_one_ring", false)):
+		ring_txt = "  |  R Ring: %s" % ("ON" if hero.ring_active else ("READY" if hero.ring_cd <= 0.0 else "%.0fs" % hero.ring_cd))
+	cd_lbl.text = "RMB Special: %s  |  Q Cast: %s  |  Space Dash: %s%s" % [sp_txt, ca_txt, da_txt, ring_txt]
+
+	# Rebuild Boon Pills cleanly only when count changes
+	if boons_row.get_child_count() != run_ref.active_boons.size():
+		for c in boons_row.get_children():
+			c.queue_free()
+		for ab in run_ref.active_boons:
+			var rcol: Color = ab.get("rarity", {}).get("color", Color("#fbbf24"))
+			var pill := UITheme.make_button("%s Lv.%d" % [String(ab["name"]), int(ab.get("rank", 1))], false, rcol)
+			pill.custom_minimum_size = Vector2(0.0, 22.0)
+			pill.add_theme_font_size_override("font_size", 11)
+			pill.pressed.connect(func():
+				if run_ref != null and not run_ref.run_over:
+					run_ref.set_run_paused(true)
+			)
+			boons_row.add_child(pill)
+
+	# Boss HP Bars (supports 1..3 Nazgûl bars!)
+	for c in boss_box.get_children():
+		c.queue_free()
+	for i in range(run_ref.active_bosses.size()):
+		var b: Node2D = run_ref.active_bosses[i]
+		if not is_instance_valid(b) or not b.get("alive"):
+			continue
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.03, 0.05, 0.90), b.glow_color, 1, 6))
+		boss_box.add_child(p)
+		var v := VBoxContainer.new()
+		p.add_child(v)
+		var shield_tag := "  [🛡 BARRIER ACTIVE — SLAY URUKS!]" if b.shield_immune else ""
+		var nm := UITheme.make_label("%s%s   %d / %d" % [b.display_name, shield_tag, int(ceil(b.hp)), int(b.max_hp)], 13, b.glow_color)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(nm)
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(460.0, 14.0)
+		bar.max_value = maxf(1.0, b.max_hp)
+		bar.value = maxf(0.0, b.hp)
+		bar.show_percentage = false
+		var fbox := StyleBoxFlat.new()
+		fbox.bg_color = b.glow_color
+		bar.add_theme_stylebox_override("fill", fbox)
+		v.add_child(bar)
+
+	# Frodo & Sam Protected Allies Bars (Amon Hen Corrupted Boromir fight!)
+	for c in allies_box.get_children():
+		c.queue_free()
+	if not run_ref.active_allies.is_empty():
+		var arow := HBoxContainer.new()
+		arow.alignment = BoxContainer.ALIGNMENT_CENTER
+		arow.add_theme_constant_override("separation", 12)
+		allies_box.add_child(arow)
+		for a in run_ref.active_allies:
+			if not is_instance_valid(a):
+				continue
+			var ap := PanelContainer.new()
+			ap.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.04, 0.10, 0.08, 0.88), Color("#4ade80"), 1, 6))
+			arow.add_child(ap)
+			var av := VBoxContainer.new()
+			ap.add_child(av)
+			av.add_child(UITheme.make_label("🛡 Protect %s: %d / %d" % [a.display_name, int(ceil(a.hp)), int(a.max_hp)], 12, Color("#86efac")))
+			var abar := ProgressBar.new()
+			abar.custom_minimum_size = Vector2(180.0, 10.0)
+			abar.max_value = maxf(1.0, a.max_hp)
+			abar.value = maxf(0.0, a.hp)
+			abar.show_percentage = false
+			var af := StyleBoxFlat.new()
+			af.bg_color = Color("#4ade80") if a.hp > a.max_hp * 0.35 else Color("#ef4444")
+			abar.add_theme_stylebox_override("fill", af)
+			av.add_child(abar)
+
+	# Contextual Interact Prompt
+	if not run_ref.nearby_prompt.is_empty() and not modal_backdrop.visible:
+		var s := InputDeviceManager.get_scheme()
+		interact_btn.text = "[%s] %s" % [s["interact"], String(run_ref.nearby_prompt["label"])]
+		interact_btn.visible = true
+	else:
+		interact_btn.visible = false
+
+
+func _on_banner(title: String, subtitle: String, color: Color) -> void:
+	banner_title.text = title
+	banner_title.add_theme_color_override("font_color", color)
+	banner_sub.text = subtitle
+	banner_panel.visible = true
+	banner_panel.modulate.a = 1.0
+	banner_timer = 3.2
+
+
+func _on_toast(msg: String, accent: Color) -> void:
+	toast_lbl.text = msg
+	toast_lbl.add_theme_color_override("font_color", accent)
+	toast_lbl.visible = true
+	toast_lbl.modulate.a = 1.0
+	toast_timer = 3.2
+
+
+func _clear_modal() -> void:
+	for c in modal_holder.get_children():
+		c.queue_free()
+	modal_backdrop.visible = false
+	current_modal_kind = ""
+
+
+func _make_modal_frame(modal_kind: String, title: String, subtitle: String, accent: Color, min_w: float = 840.0) -> VBoxContainer:
+	_clear_modal()
+	current_modal_kind = modal_kind
+	modal_backdrop.visible = true
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(min_w, 0.0)
+	panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.14, 0.97), accent, 2, 12))
+	modal_holder.add_child(panel)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(min_w - 28.0, 0.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(v)
+
+	var hdr := UITheme.make_label(title, 22, accent)
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hdr)
+	if not subtitle.is_empty():
+		var sub := UITheme.make_label(subtitle, 13, UITheme.COL_TEXT)
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(sub)
+	return v
+
+
+func _make_vitals_strip() -> Label:
+	if run_ref == null or not is_instance_valid(run_ref.hero):
+		return UITheme.make_label("", 12, UITheme.COL_TEXT)
+	var h: CharacterBody2D = run_ref.hero
+	var lbl := UITheme.make_label("❤ HP: %d/%d   🛡 Shield: %d   🔥 Lives: %d   🪙 Gold: %dg   💎 Mithril: %d" % [
+		h.hp, h.max_hp, h.shield, h.death_defiances, run_ref.gold, run_ref.mithril_earned
+	], 13, UITheme.COL_GOLD_BRIGHT)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return lbl
+
+
+# ==============================================================================
+# 1. VALAR BOON DRAFT MODAL
+# ==============================================================================
+func open_boon_modal(giver: Dictionary, choices: Array) -> void:
+	var gcol: Color = giver.get("color", UITheme.COL_GOLD)
+	var root := _make_modal_frame(
+		"boon",
+		"%s  %s" % [String(giver.get("icon", "✦")), String(giver.get("name", "Blessing of the Valar"))],
+		String(giver.get("title", "Choose one blessing to empower your Fellowship run")),
+		gcol,
+		920.0
+	)
+	root.add_child(_make_vitals_strip())
+
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 12)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(cards)
+
+	for ch in choices:
+		var rarity: Dictionary = ch.get("rarity", {})
+		var rcol: Color = rarity.get("color", Color("#cbd5e1"))
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(280.0, 310.0)
+		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.12, 0.19, 0.96), rcol, 2, 10))
+		cards.add_child(card)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+
+		var tag_txt := "%s • %s" % [String(rarity.get("name", "Common")).to_upper(), String(ch.get("slot", "Skill"))]
+		if bool(ch.get("is_upgrade", false)):
+			tag_txt += " • UPGRADE Lv.%d ➔ %d" % [int(ch["current_rank"]), int(ch["next_rank"])]
+		cv.add_child(UITheme.make_label(tag_txt, 11, rcol))
+		cv.add_child(UITheme.make_label(String(ch["name"]), 16, UITheme.COL_GOLD_BRIGHT))
+
+		var desc := UITheme.make_label(String(ch.get("desc", "")), 12, UITheme.COL_TEXT)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(desc)
+
+		# Exact Current -> Next stat rows!
+		for row in ch.get("stat_rows", []):
+			var r_lbl := UITheme.make_label("• %s: %s ➔ %s (%s)" % [
+				String(row["label"]), String(row["curr"]), String(row["next"]), String(row["delta"])
+			], 12, Color("#86efac"))
+			r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cv.add_child(r_lbl)
+
+		if not String(ch.get("replaces", "")).is_empty():
+			var rep := UITheme.make_label("⚠ Replaces active: %s" % String(ch["replaces"]), 11, Color("#fb923c"))
+			rep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cv.add_child(rep)
+
+		var spacer := Control.new()
+		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cv.add_child(spacer)
+
+		var pick_btn := UITheme.make_button("Accept Blessing", true, rcol)
+		pick_btn.custom_minimum_size = Vector2(0.0, 38.0)
+		var captured_choice: Dictionary = ch
+		pick_btn.pressed.connect(func():
+			_clear_modal()
+			if run_ref != null:
+				run_ref.apply_selected_boon(captured_choice)
+		)
+		cv.add_child(pick_btn)
+
+
+# ==============================================================================
+# 2. HOBBIT CAMP AID MODAL
+# ==============================================================================
+func open_hobbit_modal(hobbit: Dictionary) -> void:
+	var hcol: Color = hobbit.get("color", Color("#86efac"))
+	var root := _make_modal_frame(
+		"hobbit",
+		"🌿 %s — %s" % [String(hobbit["name"]), String(hobbit["title"])],
+		String(hobbit["quote"]),
+		hcol,
+		880.0
+	)
+	root.add_child(_make_vitals_strip())
+
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 12)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(cards)
+
+	for offer in hobbit.get("offers", []):
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(265.0, 240.0)
+		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.07, 0.13, 0.11, 0.96), hcol, 2, 10))
+		cards.add_child(card)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 8)
+		card.add_child(cv)
+		cv.add_child(UITheme.make_label(String(offer["tag"]), 11, hcol))
+		cv.add_child(UITheme.make_label(String(offer["name"]), 16, UITheme.COL_GOLD_BRIGHT))
+		var d := UITheme.make_label(String(offer["desc"]), 12, UITheme.COL_TEXT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(d)
+		var sp := Control.new()
+		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cv.add_child(sp)
+		var btn := UITheme.make_button("Accept Free Aid", true, hcol)
+		var captured_offer: Dictionary = offer
+		btn.pressed.connect(func():
+			_clear_modal()
+			if run_ref != null:
+				run_ref.apply_hobbit_offer(captured_offer)
+		)
+		cv.add_child(btn)
+
+
+# ==============================================================================
+# 3. ACT-SCALED MERRY & PIPPIN SHIRE SHOP MODAL
+# ==============================================================================
+func open_shop_modal(act_idx: int) -> void:
+	var root := _make_modal_frame(
+		"shop",
+		"🛒 Merry & Pippin — Second Breakfast Supply Cart",
+		"Act %d Prices (×%.2f) • “Choose wisely — we don't give discounts in Mordor!”" % [act_idx + 1, RunCatalog.SHOP_ACT_PRICE_MULTS[clampi(act_idx, 0, 3)]],
+		Color("#f7a959"),
+		860.0
+	)
+	var vitals_lbl := _make_vitals_strip()
+	root.add_child(vitals_lbl)
+
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	root.add_child(list)
+
+	for item in RunCatalog.SHIRE_SHOP_ITEMS:
+		var cost := RunCatalog.get_shop_item_cost(item, act_idx)
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.16, 0.95), Color("#f7a959", 0.55), 1, 8))
+		list.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		row.add_child(h)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(UITheme.make_label("%s   [%s]" % [String(item["name"]), String(item["tag"])], 14, UITheme.COL_GOLD_BRIGHT))
+		var d := UITheme.make_label(String(item["desc"]), 12, UITheme.COL_TEXT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(d)
+
+		var can_buy: bool = run_ref != null and int(run_ref.gold) >= cost
+		var buy_btn := UITheme.make_button(("Buy — %dg" % cost) if can_buy else ("Need %dg more" % [cost - (run_ref.gold if run_ref != null else 0)]), can_buy, UITheme.COL_GOLD)
+		buy_btn.custom_minimum_size = Vector2(155.0, 38.0)
+		buy_btn.disabled = not can_buy
+		var captured_item: Dictionary = item
+		buy_btn.pressed.connect(func():
+			if run_ref != null and run_ref.buy_shop_item(captured_item):
+				open_shop_modal(act_idx) # Refresh prices, affordability & live HP/Gold!
+		)
+		h.add_child(buy_btn)
+
+	var close_btn := UITheme.make_button("Leave Supply Cart", false, Color("#94a3b8"))
+	close_btn.custom_minimum_size = Vector2(220.0, 38.0)
+	close_btn.pressed.connect(func():
+		_clear_modal()
+		if run_ref != null:
+			run_ref.set_run_paused(false)
+	)
+	var foot := CenterContainer.new()
+	foot.add_child(close_btn)
+	root.add_child(foot)
+
+
+# ==============================================================================
+# 4. PAUSE & BUILD INSPECTOR (Esc / Tab / C)
+# ==============================================================================
+func _on_pause_toggled(paused: bool) -> void:
+	if not paused:
+		if current_modal_kind == "pause":
+			_clear_modal()
+		return
+	if current_modal_kind in ["boon", "hobbit", "shop", "summary"]:
+		return
+	open_pause_build_modal()
+
+
+func open_pause_build_modal() -> void:
+	if run_ref == null or not is_instance_valid(run_ref.hero):
+		return
+	var h: CharacterBody2D = run_ref.hero
+	var m: Dictionary = h.mods
+	var root := _make_modal_frame(
+		"pause",
+		"📜 FELLOWSHIP PAUSE & BUILD INSPECTOR",
+		"%s • %s • Act %d: %s" % [String(h.hero_data["name"]), String(h.weapon_data["name"]), run_ref.act_index + 1, String(run_ref.current_biome.get("short_name", ""))],
+		UITheme.COL_GOLD,
+		880.0
+	)
+	root.add_child(_make_vitals_strip())
+
+	# Computed Live Combat Stats
+	var crit_pct := int(round((float(h.hero_data["crit_chance"]) + float(h.weapon_data["crit_chance"]) + float(m.get("crit_chance", 0.0))) * 100.0))
+	var dr_pct := int(round(minf(0.68, float(h.hero_data["armor"]) + float(m.get("damage_reduction", 0.0))) * 100.0))
+	var stats_box := PanelContainer.new()
+	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.18, 0.94), Color("#60a5fa", 0.55), 1, 8))
+	root.add_child(stats_box)
+	var slbl := UITheme.make_label(
+		"⚔ Attack DMG: ×%.2f   ⚡ Attack SPD: ×%.2f   ★ Special DMG: ×%.2f   ✦ Cast DMG: ×%.2f\n🎯 Crit Chance: %d%%   🛡 Damage Reduction: %d%%   👑 Boss DMG: ×%.2f   🏃 Move SPD: ×%.2f" % [
+			float(m.get("attack_dmg_mult", 1.0)), float(m.get("attack_speed_mult", 1.0)),
+			float(m.get("special_dmg_mult", 1.0)), float(m.get("cast_dmg_mult", 1.0)),
+			crit_pct, dr_pct, float(m.get("boss_dmg_mult", 1.0)), float(m.get("move_speed_mult", 1.0))
+		], 12, UITheme.COL_TEXT
+	)
+	stats_box.add_child(slbl)
+
+	# Signature Special & Active Evolution
+	var sp_data := DataRegistry.get_hero_weapon_special(String(h.hero_data["id"]), String(h.weapon_data["id"]))
+	var evo_key := String(m.get("special_moveset", ""))
+	var wmove_key := String(m.get("weapon_moveset", ""))
+	var sp_panel := PanelContainer.new()
+	sp_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.11, 0.09, 0.05, 0.94), UITheme.COL_GOLD, 1, 8))
+	root.add_child(sp_panel)
+	var sp_v := VBoxContainer.new()
+	sp_panel.add_child(sp_v)
+	sp_v.add_child(UITheme.make_label("★ Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 14, UITheme.COL_GOLD_BRIGHT))
+	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n✦ Active Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n⚔ Active Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
+	sp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sp_v.add_child(sp_desc)
+
+	# Accumulated Run Skills List
+	root.add_child(UITheme.make_label("Accumulated Run Blessings (%d)" % run_ref.active_boons.size(), 14, Color("#7dd3fc")))
+	if run_ref.active_boons.is_empty():
+		root.add_child(UITheme.make_label("No Valar Blessings claimed yet — clear chambers to draft powerful skills & evolutions!", 12, UITheme.COL_MUTED))
+	else:
+		var blist := VBoxContainer.new()
+		blist.add_theme_constant_override("separation", 4)
+		root.add_child(blist)
+		for ab in run_ref.active_boons:
+			var rcol: Color = ab.get("rarity", {}).get("color", Color("#cbd5e1"))
+			var b_lbl := UITheme.make_label("• [%s] %s (Lv.%d/%d) — %s" % [
+				String(ab.get("rarity", {}).get("name", "Common")), String(ab["name"]), int(ab.get("rank", 1)), int(ab.get("max_rank", 3)), String(ab.get("desc", ""))
+			], 12, rcol)
+			b_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			blist.add_child(b_lbl)
+
+	if not run_ref.hobbit_blessings.is_empty() or not run_ref.shop_purchases.is_empty():
+		var extras := "🌿 Hobbit Aid: %s   |   🛒 Cart Supplies: %s" % [
+			", ".join(run_ref.hobbit_blessings) if not run_ref.hobbit_blessings.is_empty() else "None",
+			", ".join(run_ref.shop_purchases) if not run_ref.shop_purchases.is_empty() else "None",
+		]
+		var elbl := UITheme.make_label(extras, 12, Color("#86efac"))
+		elbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		root.add_child(elbl)
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 14)
+	root.add_child(btns)
+
+	var resume_btn := UITheme.make_button("▶ Resume Run", true, Color("#4ade80"))
+	resume_btn.custom_minimum_size = Vector2(200.0, 40.0)
+	resume_btn.pressed.connect(func():
+		_clear_modal()
+		if run_ref != null:
+			run_ref.set_run_paused(false)
+	)
+	btns.add_child(resume_btn)
+
+	var retreat_btn := UITheme.make_button("🏰 Retreat to Rivendell (Keep Mithril)", false, Color("#f87171"))
+	retreat_btn.custom_minimum_size = Vector2(290.0, 40.0)
+	retreat_btn.pressed.connect(func():
+		if run_ref != null:
+			run_ref.retreat_to_rivendell()
+	)
+	btns.add_child(retreat_btn)
+
+
+# ==============================================================================
+# 5. RUN VICTORY / DEFEAT SUMMARY MODAL
+# ==============================================================================
+func open_summary_modal(summary: Dictionary) -> void:
+	var win := bool(summary.get("victory", false))
+	var accent := Color("#fbbf24") if win else Color("#f87171")
+	var root := _make_modal_frame(
+		"summary",
+		"👑 VICTORY — MIDDLE-EARTH IS SAVED!" if win else "⚔ THE FELLOWSHIP FALLS — RETURN TO RIVENDELL",
+		String(summary.get("reason", "")),
+		accent,
+		760.0
+	)
+
+	var stats_lbl := UITheme.make_label(
+		"Realm Reached: Act %d (%s)   •   Chambers Cleared: %d   •   Foes Vanquished: %d\n💎 Mithril Banked This Run: +%d   •   Total Chronicle Mithril: %d" % [
+			int(summary.get("act_reached", 1)), String(summary.get("biome_name", "")),
+			int(summary.get("chambers_cleared", 0)), int(summary.get("kills", 0)),
+			int(summary.get("mithril_earned", 0)), int(summary.get("total_mithril", 0)),
+		], 14, UITheme.COL_TEXT
+	)
+	stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(stats_lbl)
+
+	var unlocks: Array = summary.get("new_unlocks", [])
+	if not unlocks.is_empty():
+		var up := PanelContainer.new()
+		up.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.14, 0.09, 0.94), Color("#4ade80"), 1, 8))
+		root.add_child(up)
+		var uv := VBoxContainer.new()
+		up.add_child(uv)
+		uv.add_child(UITheme.make_label("✦ NEW CHRONICLE UNLOCKS ✦", 14, Color("#86efac")))
+		for u in unlocks:
+			uv.add_child(UITheme.make_label("★ %s" % String(u), 13, UITheme.COL_GOLD_BRIGHT))
+
+	if bool(summary.get("mirror_tip", false)):
+		var tip := UITheme.make_label("💡 TIP: Visit the shimmering Mirror of Galadriel in Rivendell to spend your Mithril on permanent Hero Upgrades!", 13, UITheme.COL_MITHRIL)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		root.add_child(tip)
+
+	var ret_btn := UITheme.make_button("🏰 Return to Rivendell Courtyard", true, UITheme.COL_GOLD)
+	ret_btn.custom_minimum_size = Vector2(300.0, 46.0)
+	ret_btn.pressed.connect(func():
+		_clear_modal()
+		GameEvents.return_to_hub_requested.emit()
+	)
+	var foot := CenterContainer.new()
+	foot.add_child(ret_btn)
+	root.add_child(foot)

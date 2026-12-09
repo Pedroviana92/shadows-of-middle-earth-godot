@@ -1,28 +1,55 @@
 extends CharacterBody2D
-## Playable Articulated Painted 2D Hero Controller for Rivendell Hub & Dungeon Combat.
-## Supports 8-way movement, KBM/PS5/Xbox aiming, 3-hit Attack Combo, Hold-to-Charge,
-## Dash with Afterimages, Cast, and all 28 Hero x Weapon Signature Specials!
+## Playable Animated Painted 2D Hero Controller for both Rivendell Courtyard & Full Dungeon Combat!
+## Features:
+## - Real running/walking stride shader (hero_anim.gdshader) + footstep dust puffs + dash afterimages
+## - Visible animated weapon swing / bow draw overlay + real physical flying projectiles (Arrows, Bolts, Knives, Crescents!)
+## - Full Combat Stats (HP, Shield, Death Defiances, One Ring, Perfect Dash, Run Modifiers, 28 Hero x Weapon Specials, 5 Special Evolutions!)
+
+signal hero_died()
+signal hero_damaged(amount: int)
+signal ring_toggled(active: bool)
 
 var hero_data: Dictionary = {}
 var weapon_data: Dictionary = {}
 var affinity_data: Dictionary = {}
 var special_data: Dictionary = {}
 
+# Live Run Vitals & Combat Modifiers
+var hp: float = 115.0
+var max_hp: float = 115.0
+var shield: float = 0.0
+var death_defiances: int = 0
+var has_one_ring: bool = false
+var ring_active: bool = false
+var ring_timer: float = 0.0
+var ring_cd: float = 0.0
+var ring_drain_accum: float = 0.0
+var fury_timer: float = 0.0
+var invuln_timer: float = 0.0
+var dash_strike_window: float = 0.0
+var perfect_dash_window: float = 0.0
+var mods: Dictionary = {}
+
 var sprite: Sprite2D
+var anim_mat: ShaderMaterial
 var shadow_poly: Polygon2D
 var aura_light: PointLight2D
 var vfx_layer: Node = null
-var target_dummy: Node = null
+var proj_manager: Node = null
+var enemies_provider: Callable
 var camera_shake_cb: Callable
 
 var aim_angle: float = 0.0
 var combo_step: int = 0
 var combo_reset_timer: float = 0.0
 var attack_cd: float = 0.0
+var attack_anim: float = 0.0
 var special_cd: float = 0.0
 var special_max_cd: float = 2.2
 var cast_cd: float = 0.0
+var cast_max_cd: float = 2.9
 var dash_cd: float = 0.0
+var dash_max_cd: float = 0.58
 var dash_timer: float = 0.0
 var dash_dir: Vector2 = Vector2.RIGHT
 
@@ -32,11 +59,13 @@ var charge_required: float = 0.50
 var charge_ready: bool = false
 var charge_pinged: bool = false
 
-# Dramatic Special Choreography State
 var special_anim: Dictionary = {}
 var pending_specials: Array[Dictionary] = []
 var walk_phase: float = 0.0
+var footstep_timer: float = 0.0
+var flash_timer: float = 0.0
 var input_locked: bool = false
+var is_hub_mode: bool = true
 
 
 func _ready() -> void:
@@ -49,7 +78,6 @@ func _ready() -> void:
 	col.shape = shape
 	add_child(col)
 
-	# Ground Shadow ellipse
 	shadow_poly = Polygon2D.new()
 	var pts := PackedVector2Array()
 	for i in range(20):
@@ -59,32 +87,75 @@ func _ready() -> void:
 	shadow_poly.color = Color(0.0, 0.0, 0.0, 0.48)
 	add_child(shadow_poly)
 
-	# Painted Hero Sprite + Normal Map + Hit Flash Shader
+	# Painted Hero Sprite + Normal Map + Animated Stride/Cloak/Hit-Flash Shader!
 	sprite = Sprite2D.new()
 	sprite.scale = Vector2(0.46, 0.46)
 	sprite.position = Vector2(0, -48)
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://assets/shaders/hit_flash.gdshader")
-	sprite.material = mat
+	anim_mat = ShaderMaterial.new()
+	anim_mat.shader = load("res://assets/shaders/hero_anim.gdshader")
+	sprite.material = anim_mat
 	add_child(sprite)
 
-	# Subtle hero rim PointLight2D so the hero illuminates nearby flagstones!
 	aura_light = PointLight2D.new()
 	if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png"):
 		aura_light.texture = load("res://assets/sprites/vfx/light_radial.png")
-	aura_light.energy = 0.65
-	aura_light.texture_scale = 1.65
+	aura_light.energy = 0.72
+	aura_light.texture_scale = 1.75
 	aura_light.position = Vector2(0, -24)
 	add_child(aura_light)
 
+	mods = create_default_mods()
 	apply_loadout(SaveManager.current_save["selected_hero_id"], SaveManager.current_save["selected_weapon_id"])
 
 
-func apply_loadout(hero_id: String, weapon_id: String) -> void:
+static func create_default_mods() -> Dictionary:
+	return {
+		"attack_dmg_mult": 1.0,
+		"special_dmg_mult": 1.0,
+		"cast_dmg_mult": 1.0,
+		"boss_dmg_mult": 1.0,
+		"charge_dmg_mult": 1.0,
+		"charge_speed_mult": 1.0,
+		"attack_speed_mult": 1.0,
+		"move_speed_mult": 1.0,
+		"dash_cd_mult": 1.0,
+		"cast_cd_mult": 1.0,
+		"special_cd_mult": 1.0,
+		"special_area_mult": 1.0,
+		"crit_chance": 0.0,
+		"crit_mult": 1.68,
+		"damage_reduction": 0.0,
+		"incoming_dmg_mult": 1.0,
+		"knockback_mult": 1.0,
+		"armor_shred": 0.0,
+		"burn_dps": 0.0,
+		"chain_lightning_dmg": 0.0,
+		"chill_duration": 0.0,
+		"dash_nova_dmg": 0.0,
+		"dash_strike_bonus": 0.0,
+		"room_heal": 0.0,
+		"room_shield": 0.0,
+		"kill_heal": 0.0,
+		"thorns_dmg": 0.0,
+		"bonus_projectiles": 0,
+		"weapon_moveset": "",
+		"special_moveset": "",
+	}
+
+
+func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}) -> void:
 	hero_data = DataRegistry.get_hero(hero_id)
 	weapon_data = DataRegistry.get_weapon(weapon_id)
 	affinity_data = DataRegistry.get_weapon_affinity(hero_data, weapon_id)
 	special_data = DataRegistry.get_hero_weapon_special(hero_id, weapon_id)
+	mods = run_mods if not run_mods.is_empty() else create_default_mods()
+
+	var totals := DataRegistry.get_hero_mirror_totals(hero_id)
+	max_hp = float(int(hero_data["max_hp"]) + int(totals["bonus_hp"]))
+	hp = max_hp
+	shield = float(mods.get("room_shield", 0.0))
+	death_defiances = int(totals["extra_lives"])
+	has_one_ring = bool(SaveManager.current_save.get("one_ring_unlocked", false) and SaveManager.current_save.get("equip_one_ring", false))
 
 	sprite.texture = DataRegistry.make_lit_canvas_texture(
 		String(hero_data["sprite"]),
@@ -93,8 +164,11 @@ func apply_loadout(hero_id: String, weapon_id: String) -> void:
 	aura_light.color = hero_data["color"]
 	special_cd = 0.0
 	special_max_cd = float(weapon_data["special_cd"])
+	cast_max_cd = float(weapon_data["cast_cd"])
+	dash_max_cd = float(hero_data["dash_cd"])
 	special_anim = {}
 	pending_specials.clear()
+
 	if vfx_layer != null:
 		vfx_layer.spawn_shockwave(global_position, 82.0, hero_data["color"], 0.36, 5.0)
 		vfx_layer.spawn_burst(global_position + Vector2(0, -26), hero_data["color"], 16, 150.0, 3.8)
@@ -102,9 +176,27 @@ func apply_loadout(hero_id: String, weapon_id: String) -> void:
 
 func _physics_process(delta: float) -> void:
 	attack_cd = maxf(0.0, attack_cd - delta)
+	attack_anim = maxf(0.0, attack_anim - delta)
 	special_cd = maxf(0.0, special_cd - delta)
 	cast_cd = maxf(0.0, cast_cd - delta)
 	dash_cd = maxf(0.0, dash_cd - delta)
+	invuln_timer = maxf(0.0, invuln_timer - delta)
+	fury_timer = maxf(0.0, fury_timer - delta)
+	dash_strike_window = maxf(0.0, dash_strike_window - delta)
+	perfect_dash_window = maxf(0.0, perfect_dash_window - delta)
+	ring_cd = maxf(0.0, ring_cd - delta)
+	flash_timer = maxf(0.0, flash_timer - delta)
+
+	if ring_active:
+		ring_timer -= delta
+		ring_drain_accum += max_hp * 0.06 * delta
+		if ring_drain_accum >= 1.0:
+			var drain := int(floor(ring_drain_accum))
+			ring_drain_accum -= float(drain)
+			hp = maxf(1.0, hp - float(drain))
+		if ring_timer <= 0.0 or hp <= 1.0:
+			ring_active = false
+			ring_cd = 12.0
 
 	if combo_reset_timer > 0.0:
 		combo_reset_timer -= delta
@@ -120,24 +212,29 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
-	# Aiming (Mouse or Controller Right Stick)
+	# Aiming
 	if InputDeviceManager.current_mode == "keyboard":
 		aim_angle = (get_global_mouse_position() - global_position).angle()
 	else:
-		var r_stick := Vector2(Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_Y))
+		var r_stick := Vector2(
+			Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X),
+			Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_Y)
+		)
 		if r_stick.length() > 0.25:
 			aim_angle = r_stick.angle()
 
-	# Movement & Dash
 	var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if InputDeviceManager.current_mode != "keyboard" and move_vec.length() > 0.25 and absf(Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X)) < 0.25:
-		aim_angle = move_vec.angle()
+	if InputDeviceManager.current_mode != "keyboard" and move_vec.length() > 0.25:
+		if absf(Input.get_joy_axis(InputDeviceManager.active_joy_device, JOY_AXIS_RIGHT_X)) < 0.25:
+			aim_angle = move_vec.angle()
 
 	if dash_timer > 0.0:
 		dash_timer -= delta
 		velocity = dash_dir * (float(hero_data["dash_dist"]) / 0.16)
 	else:
-		var spd := float(hero_data["move_speed"]) * (0.72 if is_charging else 1.0)
+		var spd := float(hero_data["move_speed"]) * float(mods.get("move_speed_mult", 1.0)) * (1.28 if ring_active else 1.0)
+		if is_charging:
+			spd *= 0.72
 		velocity = move_vec * spd
 
 	move_and_slide()
@@ -145,6 +242,14 @@ func _physics_process(delta: float) -> void:
 	# Actions
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0:
 		_perform_dash(move_vec)
+
+	if Input.is_action_just_pressed("one_ring") and has_one_ring and not ring_active and ring_cd <= 0.0:
+		ring_active = true
+		ring_timer = 6.0
+		AudioManager.play_sfx("boon", 0.03, -2.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 150.0, Color("#fbbf24"), 0.45, 7.0)
+			vfx_layer.spawn_text(global_position + Vector2(0, -64), "THE UNSEEN WORLD!", Color("#fde047"), 18, true)
 
 	if Input.is_action_just_pressed("attack"):
 		_perform_primary_attack()
@@ -154,7 +259,7 @@ func _physics_process(delta: float) -> void:
 		charge_pinged = false
 
 	if is_charging and Input.is_action_pressed("attack"):
-		charge_time += delta
+		charge_time += delta * float(mods.get("charge_speed_mult", 1.0))
 		if charge_time >= charge_required and not charge_ready:
 			charge_ready = true
 			if not charge_pinged:
@@ -180,190 +285,458 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_visual_animation(delta: float) -> void:
-	var moving := velocity.length() > 14.0
-	if moving:
-		walk_phase += delta * 13.0
-	var bob := absf(sin(walk_phase)) * 5.0 if moving else sin(Time.get_ticks_msec() * 0.004) * 1.6
+	var spd_ratio := clampf(velocity.length() / 280.0, 0.0, 1.35)
+	if spd_ratio > 0.08:
+		walk_phase += delta * (13.5 + spd_ratio * 3.5)
+		footstep_timer -= delta
+		if footstep_timer <= 0.0:
+			footstep_timer = 0.20 if dash_timer <= 0.0 else 0.05
+			if vfx_layer != null:
+				# Crisp running footstep dust / dash trail particles!
+				var dust_col := Color(hero_data["color"]) if dash_timer > 0.0 else Color("#cbd5e1", 0.65)
+				vfx_layer.spawn_burst(global_position + Vector2(0, 4), dust_col, 4 if dash_timer > 0.0 else 2, 65.0, 3.8 if dash_timer > 0.0 else 2.6, 0.25)
+
 	var lift := 0.0
 	var extra_rot := 0.0
 	var scale_boost := 1.0
 
 	if not special_anim.is_empty():
 		special_anim["timer"] -= delta
-		if special_anim["timer"] <= 0.0:
+		if float(special_anim["timer"]) <= 0.0:
 			special_anim.clear()
 		else:
 			var prog: float = 1.0 - (float(special_anim["timer"]) / maxf(0.01, float(special_anim["max_timer"])))
 			var t := String(special_anim["type"])
 			if t == "leap_slam":
-				lift = sin(prog * PI) * 58.0
-				extra_rot = (-0.18 if prog < 0.5 else 0.24) * (-1.0 if sprite.flip_h else 1.0)
+				lift = sin(prog * PI) * 62.0
+				extra_rot = (-0.18 if prog < 0.5 else 0.26) * (-1.0 if sprite.flip_h else 1.0)
 			elif t == "magic_dome":
-				lift = sin(minf(1.0, prog * 1.35) * PI) * 20.0
-				scale_boost = 1.0 + sin(prog * PI) * 0.1
+				lift = sin(minf(1.0, prog * 1.35) * PI) * 24.0
+				scale_boost = 1.0 + sin(prog * PI) * 0.12
 			elif t == "spin":
-				extra_rot = prog * TAU * 1.5
-				scale_boost = 1.0 + sin(prog * PI) * 0.08
+				extra_rot = sin(prog * TAU * 2.0) * 0.15
+				scale_boost = 1.0 + sin(prog * PI) * 0.12
+				sprite.scale = Vector2(0.46 * scale_boost * (1.0 if cos(prog * TAU * 2.0) >= 0.0 else -1.0), 0.46 * scale_boost)
 			elif t == "bow_charge":
-				extra_rot = -0.12 * (-1.0 if sprite.flip_h else 1.0)
+				extra_rot = -0.14 * (-1.0 if sprite.flip_h else 1.0)
 			elif t == "rush":
-				extra_rot = 0.26 * (-1.0 if sprite.flip_h else 1.0)
+				extra_rot = 0.28 * (-1.0 if sprite.flip_h else 1.0)
 
 	sprite.flip_h = cos(aim_angle) < 0.0
-	sprite.position = Vector2(0, -48.0 - bob - lift)
-	sprite.rotation = clampf(velocity.x * 0.0003, -0.12, 0.12) + extra_rot
-	sprite.scale = Vector2(0.46 * scale_boost, 0.46 * scale_boost)
+	sprite.position = Vector2(0, -48.0 - lift)
+	sprite.rotation = extra_rot
+	if special_anim.is_empty() or String(special_anim.get("type", "")) != "spin":
+		sprite.scale = Vector2(0.46 * scale_boost, 0.46 * scale_boost)
+
+	# Drive real-time vertex stride, cloak flutter, breathing, attack lunge, and flash shader!
+	anim_mat.set_shader_parameter("move_speed", spd_ratio)
+	anim_mat.set_shader_parameter("walk_phase", walk_phase)
+	anim_mat.set_shader_parameter("attack_punch", clampf(attack_anim / 0.22, 0.0, 1.0))
+	anim_mat.set_shader_parameter("facing_sign", -1.0 if sprite.flip_h else 1.0)
+	anim_mat.set_shader_parameter("flash_amount", clampf(flash_timer / 0.16, 0.0, 1.0))
+	anim_mat.set_shader_parameter("rim_strength", 0.7 if (shield > 0.0 or ring_active) else 0.0)
+	anim_mat.set_shader_parameter("rim_color", Color("#fbbf24") if ring_active else Color("#7dd3fc"))
+	anim_mat.set_shader_parameter("ring_alpha", 0.52 if ring_active else (0.68 if invuln_timer > 0.0 else 1.0))
 
 	var shadow_scale := maxf(0.42, 1.0 - lift * 0.01)
 	shadow_poly.scale = Vector2(shadow_scale, shadow_scale)
 
 
+func take_damage(raw_amount: float, attacker_pos: Vector2 = Vector2.ZERO, _attacker: Node = null) -> void:
+	if is_hub_mode or hp <= 0.0:
+		return
+	# Perfect Dash ("Elven Shadow-Step") detection!
+	if perfect_dash_window > 0.0:
+		perfect_dash_window = 0.0
+		dash_cd = minf(dash_cd, 0.15)
+		dash_strike_window = 2.0
+		AudioManager.play_sfx("crit", 0.04, -3.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 92.0, Color("#7dd3fc"), 0.3, 5.0)
+			vfx_layer.spawn_text(global_position + Vector2(0, -68), "✦ PERFECT DASH!", Color("#7dd3fc"), 16, true)
+		return
+	if invuln_timer > 0.0 or ring_active:
+		return
+
+	var dr := clampf(float(hero_data["armor"]) + float(mods.get("damage_reduction", 0.0)), 0.0, 0.65)
+	var dmg := maxf(1.0, raw_amount * (1.0 - dr) * float(mods.get("incoming_dmg_mult", 1.0)))
+	invuln_timer = 0.36
+	flash_timer = 0.16
+
+	# Shield absorbs first
+	if shield > 0.0:
+		var absorbed := minf(shield, dmg)
+		shield -= absorbed
+		dmg -= absorbed
+
+	if dmg > 0.0:
+		hp = maxf(0.0, hp - dmg)
+		hero_damaged.emit(int(round(dmg)))
+		AudioManager.play_sfx("hit", 0.08, -3.0)
+		if camera_shake_cb.is_valid():
+			camera_shake_cb.call(7.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -56), "-%d" % int(round(dmg)), Color("#f87171"), 17, false)
+
+	# Thorns retaliation
+	if float(mods.get("thorns_dmg", 0.0)) > 0.0 and attacker_pos != Vector2.ZERO:
+		_hit_enemies_area(global_position, 110.0, float(mods["thorns_dmg"]), Color("#86efac"), "thorns")
+
+	if hp <= 0.0:
+		if death_defiances > 0:
+			death_defiances -= 1
+			hp = round(max_hp * 0.42)
+			invuln_timer = 1.6
+			AudioManager.play_sfx("boon", 0.03, -1.0)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(global_position, 220.0, Color("#fde047"), 0.6, 9.0)
+				vfx_layer.spawn_text(global_position + Vector2(0, -76), "🔥 DEATH DEFIANCE!", Color("#fde047"), 20, true)
+			_hit_enemies_area(global_position, 220.0, 55.0, Color("#fde047"), "special", false, 320.0, 1.0)
+		else:
+			hero_died.emit()
+
+
 func _perform_dash(move_vec: Vector2) -> void:
-	dash_cd = float(hero_data["dash_cd"])
+	dash_max_cd = float(hero_data["dash_cd"]) * float(mods.get("dash_cd_mult", 1.0))
+	dash_cd = dash_max_cd
 	dash_timer = 0.16
+	invuln_timer = maxf(invuln_timer, 0.24)
+	perfect_dash_window = 0.15
+	dash_strike_window = 1.1
 	dash_dir = move_vec.normalized() if move_vec.length() > 0.1 else Vector2.from_angle(aim_angle)
 	AudioManager.play_sfx("dash", 0.08, -7.0)
 	if vfx_layer != null:
-		vfx_layer.spawn_shockwave(global_position, 56.0, hero_data["color"], 0.26, 4.0)
-		vfx_layer.spawn_burst(global_position + Vector2(0, -18), hero_data["color"], 10, 150.0, 3.5, 0.28)
+		vfx_layer.spawn_shockwave(global_position, 58.0, hero_data["color"], 0.26, 4.0)
+		vfx_layer.spawn_burst(global_position + Vector2(0, -18), hero_data["color"], 12, 165.0, 3.8, 0.3)
+	if float(mods.get("dash_nova_dmg", 0.0)) > 0.0:
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 125.0, Color("#7dd3fc"), 0.34, 6.0)
+		_hit_enemies_area(global_position, 125.0, float(mods["dash_nova_dmg"]), Color("#7dd3fc"), "dash")
+
+
+func _compute_attack_dmg(mult: float = 1.0) -> float:
+	var ring_b := 2.2 if ring_active else 1.0
+	var fury_b := 1.35 if fury_timer > 0.0 else 1.0
+	var ds_b := 1.0 + (float(mods.get("dash_strike_bonus", 0.0)) if dash_strike_window > 0.0 else 0.0)
+	return float(weapon_data["attack_dmg"]) * float(affinity_data["dmg_mult"]) * float(mods.get("attack_dmg_mult", 1.0)) * ring_b * fury_b * ds_b * mult
 
 
 func _perform_primary_attack() -> void:
 	if attack_cd > 0.0:
 		return
-	var spd := float(weapon_data["attack_spd"]) * float(affinity_data["spd_mult"])
+	var spd := float(weapon_data["attack_spd"]) * float(affinity_data["spd_mult"]) * float(mods.get("attack_speed_mult", 1.0))
 	attack_cd = 0.34 / maxf(0.5, spd)
+	attack_anim = 0.22
 	combo_step = (combo_step + 1) % 3
 	combo_reset_timer = 0.9
-	var dmg := float(weapon_data["attack_dmg"]) * float(affinity_data["dmg_mult"]) * (1.28 if combo_step == 2 else 1.0)
+	var dmg := _compute_attack_dmg(1.28 if combo_step == 2 else 1.0)
+	dash_strike_window = 0.0
 	var col: Color = weapon_data["color"]
+	var wid := String(weapon_data["id"])
 	var grp := String(weapon_data["group"])
+	var w_move := String(mods.get("weapon_moveset", ""))
 
 	if grp == "bows":
 		AudioManager.play_sfx("bow", 0.08)
-		if vfx_layer != null:
-			vfx_layer.spawn_beam(global_position, aim_angle, 420.0, 8.0, col, Color.WHITE, 0.14)
-		_try_hit_dummy_beam(420.0, 30.0, dmg, col, "attack")
+		var count := 3 if w_move == "bow_fan" else (2 if wid == "fire_shortbow" or w_move == "bow_twin" else 1)
+		count += int(mods.get("bonus_projectiles", 0))
+		for i in range(count):
+			var off := (float(i) - float(count - 1) * 0.5) * 0.14
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player",
+					"pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + off,
+					"speed": 880.0 if (wid == "greatbow" or w_move == "bow_rail") else 740.0,
+					"damage": dmg * (0.72 if count >= 3 else (0.68 if count == 2 else 1.0)),
+					"color": col,
+					"accent": Color("#fef08a"),
+					"shape": "arrow",
+					"pierce": 4 if (wid == "greatbow" or w_move == "bow_rail") else 1,
+					"explosive_radius": 78.0 if (wid == "fire_shortbow" or w_move == "bow_rail") else 0.0,
+					"radius": 11.0,
+					"life": 1.05,
+					"chill": float(mods.get("chill_duration", 0.0)),
+					"burn_dps": float(mods.get("burn_dps", 0.0)),
+				})
 	elif grp == "magic":
-		AudioManager.play_sfx("magic", 0.1, -9.0)
-		if vfx_layer != null:
-			vfx_layer.spawn_beam(global_position, aim_angle, 360.0, 14.0, col, Color.WHITE, 0.18)
-		_try_hit_dummy_beam(360.0, 34.0, dmg, col, "attack")
+		AudioManager.play_sfx("magic", 0.1, -8.0)
+		var count := 3 if w_move == "magic_tribolt" else 1
+		count += int(mods.get("bonus_projectiles", 0))
+		for i in range(count):
+			var off := (float(i) - float(count - 1) * 0.5) * 0.18
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player",
+					"pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + off,
+					"speed": 620.0,
+					"damage": dmg * (0.72 if count > 1 else 1.0),
+					"color": col,
+					"accent": Color.WHITE,
+					"shape": "orb",
+					"homing": true,
+					"pierce": 2 if wid == "starlight" else 1,
+					"explosive_radius": 76.0 if w_move == "magic_nova" else 0.0,
+					"radius": 11.0,
+					"life": 1.0,
+					"chill": maxf(2.0 if wid == "starlight" else 0.0, float(mods.get("chill_duration", 0.0))),
+					"burn_dps": float(mods.get("burn_dps", 0.0)),
+				})
+		if wid == "staff_sword" and combo_step % 2 == 0:
+			if vfx_layer != null:
+				vfx_layer.spawn_grand_slash(global_position, aim_angle, 112.0, 2.0, col, Color.WHITE, 0.2, 1.0)
+			_hit_enemies_arc(global_position, aim_angle, 118.0, 2.0, dmg, col, "attack")
 	else:
 		AudioManager.play_sfx("slash", 0.1)
-		var rng := float(weapon_data["attack_range"])
+		var rng := float(weapon_data["attack_range"]) * (1.22 if w_move == "sword_whirlwind" else 1.0)
+		var spread := TAU * 0.96 if w_move == "sword_whirlwind" else (2.25 if combo_step == 2 else 1.85)
 		if vfx_layer != null:
-			vfx_layer.spawn_grand_slash(global_position, aim_angle, rng, 1.75, col, Color.WHITE, 0.2, 1.0 if combo_step % 2 == 0 else -1.0)
-		_try_hit_dummy_area(global_position, rng + 26.0, dmg, col, "attack")
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, rng, spread, col, Color.WHITE, 0.22, 1.0 if combo_step % 2 == 0 else -1.0)
+		_hit_enemies_arc(global_position, aim_angle, rng + 18.0, spread, dmg, col, "attack")
+		# Scimitar & Sword Waves launch visible piercing wind-crescents!
+		if (wid == "scimitar" or w_move == "sword_waves") and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
+				"angle": aim_angle, "speed": 690.0, "damage": dmg * 0.65,
+				"color": col, "accent": Color.WHITE, "shape": "crescent", "pierce": 3, "radius": 14.0, "life": 0.62,
+			})
+		if w_move == "heavy_boomerang" and combo_step % 2 == 0 and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+				"angle": aim_angle, "speed": 620.0, "damage": dmg * 0.85,
+				"color": col, "accent": Color.WHITE, "shape": "axe", "boomerang": true, "pierce": 6, "radius": 16.0, "life": 1.1,
+			})
 
 
 func _perform_charged_attack() -> void:
-	var dmg := float(weapon_data["attack_dmg"]) * float(affinity_data["dmg_mult"]) * 2.15
+	attack_anim = 0.28
+	var dmg := _compute_attack_dmg(2.15 * float(mods.get("charge_dmg_mult", 1.0)))
 	var col := Color("#fde047")
 	AudioManager.play_sfx("heavy_slash", 0.05, -4.0)
 	InputDeviceManager.rumble(0.35, 0.65, 0.12)
 	if camera_shake_cb.is_valid():
 		camera_shake_cb.call(8.0)
+
+	var grp := String(weapon_data["group"])
+	if grp == "bows" or grp == "magic":
+		if proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+				"angle": aim_angle, "speed": 960.0, "damage": dmg,
+				"color": col, "accent": Color.WHITE, "shape": "arrow" if grp == "bows" else "orb",
+				"pierce": 5, "explosive_radius": 95.0, "radius": 14.0, "life": 1.05, "force_crit": true,
+			})
+	else:
+		if vfx_layer != null:
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, 152.0, TAU * 0.95, col, Color.WHITE, 0.34, 1.0)
+			vfx_layer.spawn_shockwave(global_position, 152.0, col, 0.36, 6.0)
+		_hit_enemies_area(global_position, 168.0, dmg, col, "charged", true, 260.0, 0.5)
+
 	if vfx_layer != null:
-		vfx_layer.spawn_grand_slash(global_position, aim_angle, 145.0, TAU * 0.95, col, Color.WHITE, 0.34, 1.0)
-		vfx_layer.spawn_shockwave(global_position, 150.0, col, 0.36, 6.0)
-		vfx_layer.spawn_text(global_position + Vector2(0, -56), "CHARGED STRIKE!", col, 15, true)
-	_try_hit_dummy_area(global_position, 185.0, dmg, col, "charged", true)
+		vfx_layer.spawn_text(global_position + Vector2(0, -60), "CHARGED STRIKE!", col, 15, true)
 
 
 func _perform_cast() -> void:
-	cast_cd = float(weapon_data["cast_cd"])
-	var dmg := float(weapon_data["cast_dmg"]) * float(affinity_data["dmg_mult"])
+	cast_max_cd = float(weapon_data["cast_cd"]) * float(mods.get("cast_cd_mult", 1.0)) * (0.85 if hero_data["id"] == "gandalf" else 1.0)
+	cast_cd = cast_max_cd
+	var dmg := float(weapon_data["cast_dmg"]) * float(affinity_data["dmg_mult"]) * float(mods.get("cast_dmg_mult", 1.0)) * (2.2 if ring_active else 1.0)
 	var col: Color = hero_data["accent"]
+	var wid := String(weapon_data["id"])
 	AudioManager.play_sfx("magic", 0.06, -5.0)
+
+	if proj_manager != null:
+		if wid == "axe" or wid == "hammer":
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 22.0,
+				"angle": aim_angle, "speed": 640.0, "damage": dmg,
+				"color": col, "accent": Color.WHITE, "shape": "axe", "boomerang": wid == "axe",
+				"explosive_radius": 100.0 if wid == "hammer" else 0.0, "pierce": 6, "radius": 15.0, "life": 1.15, "source": "cast",
+			})
+		elif wid == "spear" or wid == "scimitar":
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 22.0,
+				"angle": aim_angle, "speed": 840.0, "damage": dmg * 1.1,
+				"color": col, "accent": Color.WHITE, "shape": "spear", "pierce": 5, "radius": 13.0, "life": 0.9, "source": "cast",
+			})
+		else:
+			var count := 3 + int(mods.get("bonus_projectiles", 0))
+			for i in range(count):
+				var off := (float(i) - float(count - 1) * 0.5) * 0.22
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 20.0,
+					"angle": aim_angle + off, "speed": 720.0, "damage": dmg,
+					"color": col, "accent": Color.WHITE,
+					"shape": "knife" if weapon_data["group"] == "swords" or weapon_data["group"] == "bows" else "orb",
+					"homing": weapon_data["group"] == "magic", "pierce": 2, "radius": 11.0, "life": 0.9, "source": "cast",
+				})
 	if vfx_layer != null:
-		vfx_layer.spawn_beam(global_position, aim_angle, 480.0, 20.0, col, Color.WHITE, 0.26)
-		vfx_layer.spawn_shockwave(global_position, 105.0, col, 0.32, 5.0)
-	_try_hit_dummy_beam(480.0, 42.0, dmg, col, "cast")
+		vfx_layer.spawn_shockwave(global_position, 92.0, col, 0.28, 4.5)
 
 
 func _perform_signature_special() -> void:
 	var spec := special_data
-	special_cd = float(weapon_data["special_cd"])
-	special_max_cd = special_cd
-	var dmg := float(weapon_data["special_dmg"]) * float(affinity_data["dmg_mult"]) * float(spec["dmg_mult"])
-	var col: Color = spec["color"]
-	var acc: Color = spec["accent"]
-	var arch := String(spec["archetype"])
+	special_max_cd = maxf(0.85, float(weapon_data["special_cd"]) * float(mods.get("special_cd_mult", 1.0)))
+	special_cd = special_max_cd
+	var ring_b := 2.2 if ring_active else 1.0
+	var fury_b := 1.35 if fury_timer > 0.0 else 1.0
+	var dmg := float(weapon_data["special_dmg"]) * float(affinity_data["dmg_mult"]) * float(mods.get("special_dmg_mult", 1.0)) * float(spec["dmg_mult"]) * ring_b * fury_b
+	var area_mult := float(mods.get("special_area_mult", 1.0))
+	var evo := String(mods.get("special_moveset", ""))
 
 	GameEvents.special_cast.emit(String(hero_data["id"]), String(weapon_data["id"]), spec)
 	if vfx_layer != null:
-		vfx_layer.spawn_text(global_position + Vector2(0, -76), String(spec["shout"]), col, 17, true)
+		vfx_layer.spawn_text(global_position + Vector2(0, -78), String(spec["shout"]), spec["color"], 17, true)
+
+	# Mid-Run Special Evolutions!
+	if evo == "shadow_flash":
+		var ox := global_position
+		global_position += Vector2.from_angle(aim_angle) * 140.0
+		invuln_timer = maxf(invuln_timer, 0.36)
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(ox, 118.0, Color("#c084fc"), 0.34, 6.0)
+		_hit_enemies_area(ox, 118.0, dmg * 0.5, Color("#c084fc"), "special")
+	elif evo == "vortex_pull":
+		_pull_enemies_inward(global_position, 260.0 * area_mult)
+	elif evo == "star_barrage" and proj_manager != null:
+		for i in range(8):
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position, "angle": aim_angle + float(i) * TAU / 8.0,
+				"speed": 680.0, "damage": dmg * 0.44, "color": spec["accent"], "accent": Color.WHITE,
+				"shape": "crescent", "pierce": 2, "radius": 11.0, "life": 0.65, "source": "special",
+			})
+
+	_launch_special_archetype(spec, dmg, area_mult, false)
+	if evo == "twin_echo":
+		pending_specials.append({
+			"kind": "twin_echo", "timer": 0.42, "dmg": dmg * 0.65, "area_mult": area_mult,
+			"spec": spec, "origin": global_position, "angle": aim_angle,
+		})
+
+
+func _launch_special_archetype(spec: Dictionary, dmg: float, area_mult: float, is_echo: bool) -> void:
+	var col: Color = Color("#fde047") if is_echo else spec["color"]
+	var acc: Color = Color.WHITE if is_echo else spec["accent"]
+	var arch := String(spec["archetype"])
 
 	if arch == "charged_super_bow":
-		special_anim = {"type": "bow_charge", "timer": 0.28, "max_timer": 0.28, "color": col, "accent": acc}
-		AudioManager.play_sfx("charge_ready", 0.04, -5.0)
-		pending_specials.append({"kind": "bow_beam", "timer": 0.28, "dmg": dmg, "spec": spec})
+		if not is_echo:
+			special_anim = {"type": "bow_charge", "timer": 0.28, "max_timer": 0.28, "color": col, "accent": acc}
+			AudioManager.play_sfx("charge_ready", 0.04, -5.0)
+			pending_specials.append({"kind": "bow_beam", "timer": 0.28, "dmg": dmg, "area_mult": area_mult, "spec": spec})
+		else:
+			_fire_super_beam(spec, dmg, area_mult, col, acc, true)
 	elif arch == "leap_slam":
-		var target := global_position + Vector2.from_angle(aim_angle) * 140.0
-		special_anim = {"type": "leap_slam", "timer": 0.36, "max_timer": 0.36, "color": col, "accent": acc}
-		AudioManager.play_sfx("dash", 0.05, -4.0)
-		pending_specials.append({"kind": "leap_land", "timer": 0.24, "total": 0.24, "start": global_position, "target": target, "dmg": dmg, "spec": spec})
+		if not is_echo:
+			var target := global_position + Vector2.from_angle(aim_angle) * 145.0
+			invuln_timer = maxf(invuln_timer, 0.36)
+			special_anim = {"type": "leap_slam", "timer": 0.36, "max_timer": 0.36, "color": col, "accent": acc}
+			AudioManager.play_sfx("dash", 0.05, -4.0)
+			pending_specials.append({"kind": "leap_land", "timer": 0.24, "total": 0.24, "start": global_position, "target": target, "dmg": dmg, "area_mult": area_mult, "spec": spec})
+		else:
+			_fire_leap_slam(spec, dmg, area_mult, col, acc, true)
 	elif arch == "magic_dome":
-		special_anim = {"type": "magic_dome", "timer": 0.48, "max_timer": 0.48, "color": col, "accent": acc}
+		if not is_echo:
+			invuln_timer = maxf(invuln_timer, 0.26)
+			special_anim = {"type": "magic_dome", "timer": 0.48, "max_timer": 0.48, "color": col, "accent": acc}
 		AudioManager.play_sfx("slam", 0.04, -3.0)
 		AudioManager.play_sfx("magic", 0.05, -4.0)
 		InputDeviceManager.rumble(0.55, 0.88, 0.18)
 		if camera_shake_cb.is_valid():
 			camera_shake_cb.call(14.0)
-		var rad := float(spec["radius"])
+		var rad := float(spec["radius"]) * area_mult
 		if vfx_layer != null:
 			vfx_layer.spawn_rune_dome(global_position, rad, col, acc, 6, 0.72)
 			vfx_layer.spawn_shockwave(global_position, rad, col, 0.5, 9.0)
 			vfx_layer.spawn_burst(global_position + Vector2(0, -16), col, 32, 290.0, 5.2, 0.56)
-		_try_hit_dummy_area(global_position, rad, dmg, col, "special")
+		_hit_enemies_area(global_position, rad, dmg, col, "special", false, 340.0, 0.95)
 	elif arch == "sky_barrage":
-		special_anim = {"type": "magic_dome", "timer": 0.4, "max_timer": 0.4, "color": col, "accent": acc}
+		if not is_echo:
+			special_anim = {"type": "magic_dome", "timer": 0.4, "max_timer": 0.4, "color": col, "accent": acc}
 		AudioManager.play_sfx("bow", 0.05)
 		AudioManager.play_sfx("magic", 0.05)
-		var center := global_position + Vector2.from_angle(aim_angle) * 200.0
+		var center := global_position + Vector2.from_angle(aim_angle) * 205.0
 		if vfx_layer != null:
-			vfx_layer.spawn_rune_dome(center, 150.0, col, acc, 6, 0.55)
+			vfx_layer.spawn_rune_dome(center, 155.0 * area_mult, col, acc, 6, 0.55)
 			for i in range(6):
-				var p := center + (Vector2.ZERO if i == 0 else Vector2.from_angle(float(i) * TAU / 5.0) * 76.0)
-				vfx_layer.spawn_sky_strike(p, 82.0, col, acc, 0.48)
-				vfx_layer.spawn_shockwave(p, 82.0, col, 0.4, 5.0)
-		_try_hit_dummy_area(center, 180.0, dmg * 1.4, col, "special")
+				var p := center + (Vector2.ZERO if i == 0 else Vector2.from_angle(float(i) * TAU / 5.0) * 78.0)
+				vfx_layer.spawn_sky_strike(p, 85.0 * area_mult, col, acc, 0.48)
+				vfx_layer.spawn_shockwave(p, 85.0 * area_mult, col, 0.4, 5.0)
+		_hit_enemies_area(center, 185.0 * area_mult, dmg * 1.35, col, "special", false, 180.0, 0.5)
 	elif arch == "phantom_dash_slash":
 		var start := global_position
-		global_position += Vector2.from_angle(aim_angle) * 185.0
-		special_anim = {"type": "rush", "timer": 0.32, "max_timer": 0.32, "color": col, "accent": acc}
+		if not is_echo:
+			global_position += Vector2.from_angle(aim_angle) * 185.0
+			invuln_timer = maxf(invuln_timer, 0.34)
+			special_anim = {"type": "rush", "timer": 0.32, "max_timer": 0.32, "color": col, "accent": acc}
 		AudioManager.play_sfx("heavy_slash", 0.05, -3.0)
 		InputDeviceManager.rumble(0.4, 0.7, 0.14)
 		if camera_shake_cb.is_valid():
 			camera_shake_cb.call(10.0)
+		var rad := float(spec["radius"]) * area_mult
 		if vfx_layer != null:
 			vfx_layer.spawn_beam(start, aim_angle, 185.0, 22.0, col, acc, 0.28)
-			vfx_layer.spawn_grand_slash(global_position, aim_angle, 155.0, TAU * 0.9, col, acc, 0.38, -1.0)
-			vfx_layer.spawn_shockwave(global_position, 155.0, col, 0.36, 7.0)
-		_try_hit_dummy_area(global_position, 185.0, dmg, col, "special", true)
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, rad, TAU * 0.9, col, acc, 0.38, -1.0)
+			vfx_layer.spawn_shockwave(global_position, rad, col, 0.36, 7.0)
+		_hit_enemies_area(global_position, rad + 20.0, dmg, col, "special", true, 240.0, 0.75)
 	elif arch == "ranger_double_fan":
 		AudioManager.play_sfx("bow", 0.05)
-		global_position -= Vector2.from_angle(aim_angle) * 60.0
+		if not is_echo:
+			global_position -= Vector2.from_angle(aim_angle) * 62.0
+			invuln_timer = maxf(invuln_timer, 0.24)
 		for i in range(-3, 4):
-			if vfx_layer != null:
-				vfx_layer.spawn_beam(global_position, aim_angle + float(i) * 0.13, 420.0, 10.0, col, acc, 0.2)
-		_try_hit_dummy_beam(420.0, 85.0, dmg * 1.6, col, "special")
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position, "angle": aim_angle + float(i) * 0.13,
+					"speed": 790.0, "damage": dmg, "color": col, "accent": acc,
+					"shape": "arrow", "pierce": 2, "radius": 11.0, "life": 0.95, "source": "special",
+				})
 	else:
-		# Wide 360° Royal Sword Sweep (Aragorn / Gimli / Gandalf / Galadriel / Boromir Swords!)
-		global_position += Vector2.from_angle(aim_angle) * 65.0
-		special_anim = {"type": "spin", "timer": 0.38, "max_timer": 0.38, "color": col, "accent": acc}
+		if not is_echo:
+			global_position += Vector2.from_angle(aim_angle) * 65.0
+			invuln_timer = maxf(invuln_timer, 0.28)
+			special_anim = {"type": "spin", "timer": 0.38, "max_timer": 0.38, "color": col, "accent": acc}
 		AudioManager.play_sfx("heavy_slash", 0.05, -3.0)
 		InputDeviceManager.rumble(0.45, 0.75, 0.14)
 		if camera_shake_cb.is_valid():
 			camera_shake_cb.call(11.0)
-		var rad := float(spec["radius"])
+		var rad := float(spec["radius"]) * area_mult
 		if vfx_layer != null:
 			vfx_layer.spawn_grand_slash(global_position, aim_angle, rad, TAU * 0.96, col, acc, 0.4, 1.0)
 			vfx_layer.spawn_grand_slash(global_position, aim_angle + 0.5, rad * 0.82, TAU * 0.85, acc, col, 0.32, -1.0)
 			vfx_layer.spawn_shockwave(global_position, rad, col, 0.42, 7.0)
 			vfx_layer.spawn_burst(global_position + Vector2(0, -14), col, 26, 260.0, 4.5, 0.46)
-		_try_hit_dummy_area(global_position, rad, dmg, col, "special")
+		_hit_enemies_area(global_position, rad, dmg, col, "special", false, 260.0, 0.4)
+
+
+func _fire_super_beam(spec: Dictionary, dmg: float, area_mult: float, col: Color, acc: Color, is_echo: bool) -> void:
+	AudioManager.play_sfx("beam", 0.04, -2.0)
+	InputDeviceManager.rumble(0.6, 0.9, 0.18)
+	if camera_shake_cb.is_valid():
+		camera_shake_cb.call(14.0)
+	var beam_len := float(spec["radius"]) * minf(1.22, 0.88 + area_mult * 0.14)
+	if vfx_layer != null:
+		vfx_layer.spawn_beam(global_position, aim_angle, beam_len, 46.0 * area_mult, col, acc, 0.52)
+		vfx_layer.spawn_shockwave(global_position, 96.0, acc, 0.34, 6.0)
+		vfx_layer.spawn_burst(global_position + Vector2.from_angle(aim_angle) * 28.0, col, 24, 280.0, 4.6)
+	if not is_echo:
+		global_position -= Vector2.from_angle(aim_angle) * 36.0
+	_hit_enemies_beam(beam_len, 52.0 * area_mult, dmg, col, "special", true)
+
+
+func _fire_leap_slam(spec: Dictionary, dmg: float, area_mult: float, col: Color, acc: Color, _is_echo: bool) -> void:
+	AudioManager.play_sfx("slam", 0.04, -2.0)
+	InputDeviceManager.rumble(0.6, 0.92, 0.18)
+	if camera_shake_cb.is_valid():
+		camera_shake_cb.call(15.0)
+	var rad := float(spec["radius"]) * area_mult
+	if vfx_layer != null:
+		vfx_layer.spawn_shockwave(global_position, rad, col, 0.48, 10.0)
+		vfx_layer.spawn_grand_slash(global_position, aim_angle, rad * 0.9, TAU * 0.95, col, acc, 0.36, 1.0)
+		vfx_layer.spawn_burst(global_position, col, 30, 290.0, 5.2, 0.52)
+		for k in range(5):
+			vfx_layer.spawn_fissure(global_position, aim_angle + float(k) * TAU / 5.0, rad * 1.1, col, acc, 0.68)
+	_hit_enemies_area(global_position, rad, dmg, col, "special", true, 320.0, 1.2)
 
 
 func _update_pending_specials(delta: float) -> void:
@@ -371,64 +744,112 @@ func _update_pending_specials(delta: float) -> void:
 		var ps := pending_specials[i]
 		ps["timer"] -= delta
 		if ps["kind"] == "leap_land":
-			var prog := clampf(1.0 - ps["timer"] / ps["total"], 0.0, 1.0)
+			var prog := clampf(1.0 - float(ps["timer"]) / float(ps["total"]), 0.0, 1.0)
 			global_position = (ps["start"] as Vector2).lerp(ps["target"] as Vector2, prog)
-		if ps["timer"] <= 0.0:
+		if float(ps["timer"]) <= 0.0:
 			pending_specials.remove_at(i)
 			var spec: Dictionary = ps["spec"]
-			var col: Color = spec["color"]
-			var acc: Color = spec["accent"]
 			if ps["kind"] == "bow_beam":
-				AudioManager.play_sfx("beam", 0.04, -2.0)
-				InputDeviceManager.rumble(0.6, 0.9, 0.18)
-				if camera_shake_cb.is_valid():
-					camera_shake_cb.call(14.0)
-				var beam_len := float(spec["radius"])
-				if vfx_layer != null:
-					vfx_layer.spawn_beam(global_position, aim_angle, beam_len, 46.0, col, acc, 0.5)
-					vfx_layer.spawn_shockwave(global_position, 96.0, acc, 0.34, 6.0)
-					vfx_layer.spawn_burst(global_position + Vector2.from_angle(aim_angle) * 28.0, col, 24, 280.0, 4.6)
-				global_position -= Vector2.from_angle(aim_angle) * 38.0
-				_try_hit_dummy_beam(beam_len, 52.0, float(ps["dmg"]), col, "special", true)
+				_fire_super_beam(spec, float(ps["dmg"]), float(ps["area_mult"]), spec["color"], spec["accent"], false)
 			elif ps["kind"] == "leap_land":
-				AudioManager.play_sfx("slam", 0.04, -2.0)
-				InputDeviceManager.rumble(0.6, 0.92, 0.18)
-				if camera_shake_cb.is_valid():
-					camera_shake_cb.call(15.0)
-				var rad := float(spec["radius"])
+				_fire_leap_slam(spec, float(ps["dmg"]), float(ps["area_mult"]), spec["color"], spec["accent"], false)
+			elif ps["kind"] == "twin_echo":
 				if vfx_layer != null:
-					vfx_layer.spawn_shockwave(global_position, rad, col, 0.48, 10.0)
-					vfx_layer.spawn_grand_slash(global_position, aim_angle, rad * 0.9, TAU * 0.95, col, acc, 0.36, 1.0)
-					vfx_layer.spawn_burst(global_position, col, 30, 290.0, 5.2, 0.52)
-					for k in range(5):
-						vfx_layer.spawn_fissure(global_position, aim_angle + float(k) * TAU / 5.0, rad * 1.1, col, acc, 0.68)
-				_try_hit_dummy_area(global_position, rad, float(ps["dmg"]), col, "special", true)
+					vfx_layer.spawn_text(global_position + Vector2(0, -56), "✦ PHANTOM ECHO!", Color("#fde047"), 15, true)
+				_launch_special_archetype(spec, float(ps["dmg"]), float(ps["area_mult"]), true)
 
 
-func _try_hit_dummy_area(center: Vector2, rad: float, dmg: float, col: Color, source: String, force_crit: bool = false) -> void:
-	if target_dummy == null or not is_instance_valid(target_dummy):
-		return
-	if center.distance_to(target_dummy.global_position) <= rad + 34.0:
-		var crit := force_crit or randf() < (float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]))
-		target_dummy.take_hit(dmg, crit, col, source, target_dummy.global_position.x - center.x)
+func _get_targets() -> Array:
+	return enemies_provider.call() if enemies_provider.is_valid() else []
 
 
-func _try_hit_dummy_beam(length: float, width: float, dmg: float, col: Color, source: String, force_crit: bool = false) -> void:
-	if target_dummy == null or not is_instance_valid(target_dummy):
-		return
+func _pull_enemies_inward(center: Vector2, rad: float) -> void:
+	if vfx_layer != null:
+		vfx_layer.spawn_shockwave(center, rad, Color("#c084fc"), 0.36, 5.0)
+	for en in _get_targets():
+		if not is_instance_valid(en) or en.get("dead") == true or en.get("is_dummy") == true:
+			continue
+		var d := center.distance_to(en.global_position)
+		if d > 36.0 and d <= rad:
+			en.global_position = en.global_position.lerp(center, 0.45)
+
+
+func _apply_hit_to_target(en: Node, dmg: float, col: Color, source: String, force_crit: bool, kb: float, stun: float) -> void:
+	var crit_chance := float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]) + float(mods.get("crit_chance", 0.0))
+	var is_crit := force_crit or ring_active or randf() < crit_chance
+	var dir: Vector2 = (en.global_position - global_position).normalized()
+	if dir.length() < 0.01:
+		dir = Vector2.from_angle(aim_angle)
+	if en.has_method("receive_combat_hit"):
+		en.receive_combat_hit({
+			"damage": dmg, "color": col, "source": source, "force_crit": is_crit,
+			"knockback": kb * float(mods.get("knockback_mult", 1.0)), "dir": dir,
+			"stun": stun, "chill": float(mods.get("chill_duration", 0.0)),
+			"burn_dps": float(mods.get("burn_dps", 0.0)),
+			"armor_shred": float(mods.get("armor_shred", 0.0)),
+			"boss_mult": float(mods.get("boss_dmg_mult", 1.0)),
+			"crit_mult": float(mods.get("crit_mult", 1.68)),
+		})
+	elif en.has_method("take_hit"):
+		en.take_hit(dmg, is_crit, col, source, dir.x)
+
+
+func _hit_enemies_area(center: Vector2, rad: float, dmg: float, col: Color, source: String, force_crit: bool = false, kb: float = 200.0, stun: float = 0.0) -> void:
+	for en in _get_targets():
+		if not is_instance_valid(en) or en.get("dead") == true:
+			continue
+		var e_rad := float(en.get("hit_radius")) if en.get("hit_radius") != null else 30.0
+		if center.distance_to(en.global_position) <= rad + e_rad:
+			_apply_hit_to_target(en, dmg, col, source, force_crit, kb, stun)
+
+
+func _hit_enemies_arc(center: Vector2, ang: float, rad: float, spread: float, dmg: float, col: Color, source: String) -> void:
+	for en in _get_targets():
+		if not is_instance_valid(en) or en.get("dead") == true:
+			continue
+		var e_rad := float(en.get("hit_radius")) if en.get("hit_radius") != null else 30.0
+		if center.distance_to(en.global_position) <= rad + e_rad:
+			var to_e: float = (en.global_position - center).angle()
+			if spread >= TAU * 0.9 or absf(angle_difference(ang, to_e)) <= spread * 0.56:
+				_apply_hit_to_target(en, dmg, col, source, false, 180.0, 0.0)
+
+
+func _hit_enemies_beam(length: float, width: float, dmg: float, col: Color, source: String, force_crit: bool = false) -> void:
 	var dir := Vector2.from_angle(aim_angle)
-	var rel: Vector2 = target_dummy.global_position - global_position
-	var proj := rel.dot(dir)
-	var perp := absf(rel.x * -dir.y + rel.y * dir.x)
-	if proj >= -24.0 and proj <= length + 32.0 and perp <= width * 0.6 + 32.0:
-		var crit := force_crit or randf() < (float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]))
-		target_dummy.take_hit(dmg, crit, col, source, dir.x)
+	for en in _get_targets():
+		if not is_instance_valid(en) or en.get("dead") == true:
+			continue
+		var e_rad := float(en.get("hit_radius")) if en.get("hit_radius") != null else 30.0
+		var rel: Vector2 = en.global_position - global_position
+		var proj := rel.dot(dir)
+		var perp := absf(rel.x * -dir.y + rel.y * dir.x)
+		if proj >= -24.0 and proj <= length + e_rad and perp <= width * 0.6 + e_rad:
+			_apply_hit_to_target(en, dmg, col, source, force_crit, 260.0, 0.35)
 
 
 func _draw() -> void:
-	# Crisp ground aim indicator
 	var col: Color = hero_data.get("color", Color("#ffd27d"))
-	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.36, aim_angle + 0.36, 18, Color(col.r, col.g, col.b, 0.8), 2.8, true)
+	# Crisp ground aim arc
+	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.38, aim_angle + 0.38, 18, Color(col.r, col.g, col.b, 0.85), 3.0, true)
+
+	# Animated Equipped Weapon Swing / Bow Draw Gleam right in hero's aim hand!
+	var w_grp := String(weapon_data.get("group", "swords"))
+	var w_col: Color = weapon_data.get("color", col)
+	var hand := Vector2(0, -30) + Vector2.from_angle(aim_angle) * 24.0
+	if w_grp == "bows":
+		# Visible glowing drawn bowstring & nocked arrow tip pointing along aim_angle!
+		var pull := 10.0 if (is_charging or not special_anim.is_empty()) else (3.0 if attack_anim > 0.0 else 6.0)
+		draw_set_transform(hand, aim_angle, Vector2.ONE)
+		draw_arc(Vector2(-4, 0), 18.0, -1.15, 1.15, 16, Color("#e2b45a"), 3.4, true)
+		draw_line(Vector2(4, -16), Vector2(-pull, 0), Color.WHITE, 1.4, true)
+		draw_line(Vector2(4, 16), Vector2(-pull, 0), Color.WHITE, 1.4, true)
+		draw_line(Vector2(-pull, 0), Vector2(18, 0), w_col, 2.8, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	elif attack_anim > 0.0:
+		# Glowing melee/magic strike gleam
+		var swing_prog := 1.0 - attack_anim / 0.22
+		var sw_ang := aim_angle + (-1.1 + swing_prog * 2.2) * (1.0 if combo_step % 2 == 0 else -1.0)
+		draw_line(Vector2(0, -30), Vector2(0, -30) + Vector2.from_angle(sw_ang) * 44.0, w_col, 4.5, true)
 
 	# Hold-to-Charge Golden Ring
 	if is_charging and charge_time > 0.12:
@@ -440,7 +861,7 @@ func _draw() -> void:
 		var prog: float = 1.0 - (float(special_anim["timer"]) / maxf(0.01, float(special_anim["max_timer"])))
 		var sc: Color = special_anim["color"]
 		var ac: Color = special_anim["accent"]
-		var start := Vector2(0, -24) + Vector2.from_angle(aim_angle) * 26.0
+		var start := Vector2(0, -26) + Vector2.from_angle(aim_angle) * 26.0
 		var end_pt := start + Vector2.from_angle(aim_angle) * 820.0
 		draw_line(start, end_pt, Color(sc.r, sc.g, sc.b, 0.38 + prog * 0.5), maxf(3.0, (1.0 - prog) * 32.0), true)
 		draw_line(start, end_pt, Color(ac.r, ac.g, ac.b, 0.85), 2.5 + prog * 4.0, true)

@@ -7,6 +7,7 @@ const COURTYARD_HALF := Vector2(680.0, 430.0)
 
 var hero: CharacterBody2D
 var vfx_layer: Node2D
+var proj_manager: Node2D
 var training_dummy: StaticBody2D
 var camera: Camera2D
 var shake_strength: float = 0.0
@@ -33,12 +34,21 @@ func _ready() -> void:
 	training_dummy.vfx_layer = vfx_layer
 	add_child(training_dummy)
 
+	proj_manager = load("res://src/vfx/ProjectileManager.gd").new()
+	proj_manager.vfx_layer = vfx_layer
+	proj_manager.arena_bounds = Rect2(-COURTYARD_HALF, COURTYARD_HALF * 2.0)
+	proj_manager.enemies_provider = func(): return [training_dummy]
+	add_child(proj_manager)
+
 	hero = load("res://src/entities/hero/HeroController.gd").new()
-	hero.position = Vector2(0, 75)
+	hero.position = Vector2(0, 118)
+	hero.is_hub_mode = true
 	hero.vfx_layer = vfx_layer
-	hero.target_dummy = training_dummy
+	hero.proj_manager = proj_manager
+	hero.enemies_provider = func(): return [training_dummy]
 	hero.camera_shake_cb = Callable(self, "add_camera_shake")
 	add_child(hero)
+	proj_manager.hero_ref = hero
 
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = true
@@ -54,9 +64,9 @@ func _ready() -> void:
 
 
 func _build_lighting_and_floor() -> void:
-	# Twilight Rivendell ambient darkness so PointLight2D braziers, Mirror, and spells POP on normal maps!
+	# Warm twilight Rivendell ambient so normal-mapped flagstones, painted heroes & shrines look vivid and clear!
 	var ambient := CanvasModulate.new()
-	ambient.color = Color("#8fa6c2")
+	ambient.color = Color("#bccde0")
 	add_child(ambient)
 
 	# Painted Normal-Mapped Rivendell Flagstone Courtyard Floor (repeating 512x512 tiles)
@@ -166,34 +176,40 @@ func _build_stations() -> void:
 	]
 
 	var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png")
+	var visual_script: GDScript = load("res://src/world/RivendellStationVisual.gd")
 	for st in stations:
 		var holder := Node2D.new()
 		holder.position = st["pos"]
 		add_child(holder)
+		st["node"] = holder
 
-		# Shimmering Mirror of Galadriel Water Basin Shader!
+		# Sculpted Architectural Shrine Visual (Council Pavilion, Armory Rack, Mirror Fountain, One Ring Plinth, Elrond Lectern, Northern Gates!)
+		var vis: Node2D = visual_script.new()
+		vis.setup(String(st["id"]), st["color"])
+		holder.add_child(vis)
+
+		# Shimmering Mirror of Galadriel Water Basin Shader nestled cleanly inside the stone fountain rim!
 		if st["id"] == "mirror":
 			var pool := ColorRect.new()
-			pool.size = Vector2(116, 78)
-			pool.position = Vector2(-58, -39)
+			pool.size = Vector2(96, 62)
+			pool.position = Vector2(-48, -27)
 			var mat := ShaderMaterial.new()
 			mat.shader = load("res://assets/shaders/mirror_water.gdshader")
 			pool.material = mat
-			pool.z_index = -5
 			holder.add_child(pool)
 
 		var pl := PointLight2D.new()
 		pl.texture = light_tex
 		pl.color = st["color"]
-		pl.energy = 1.25
-		pl.texture_scale = 2.0
+		pl.energy = 1.35
+		pl.texture_scale = 2.2
 		holder.add_child(pl)
 
 		var lbl := Label.new()
 		lbl.text = "%s %s" % [st["icon"], st["label"]]
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.position = Vector2(-110, -76)
-		lbl.custom_minimum_size = Vector2(220, 22)
+		lbl.position = Vector2(-115, -108 if st["id"] == "embark" else -86)
+		lbl.custom_minimum_size = Vector2(230, 22)
 		lbl.add_theme_font_size_override("font_size", 14)
 		lbl.add_theme_color_override("font_color", st["color"])
 		lbl.add_theme_color_override("font_outline_color", Color("#07090f"))

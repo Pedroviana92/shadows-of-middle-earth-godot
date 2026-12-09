@@ -1,0 +1,1110 @@
+extends Node2D
+## Complete Playable 4-Act Dungeon Run Engine for Shadows of Middle-earth (Godot 4.7 Edition).
+## Manages Biome Arenas, Multi-Chamber Walls, Hazards, Destructible Barrels, Caches, Fog-of-War,
+## Escalating Waves, Mini-Bosses, 4 Multi-Phase Bosses (with Frodo & Sam allies in Act I),
+## Hobbit Camps, Act-Scaled Merry & Pippin Shop, Gold/Mithril Pickups, and Run Progression.
+
+const RunCatalog := preload("res://src/data/RunCatalog.gd")
+const EnemyScript := preload("res://src/entities/enemies/EnemyUnit.gd")
+const HobbitAllyScript := preload("res://src/entities/enemies/HobbitAlly.gd")
+const BossScript := preload("res://src/entities/bosses/BossUnit.gd")
+const HeroScript := preload("res://src/entities/hero/HeroController.gd")
+const ProjectileScript := preload("res://src/vfx/ProjectileManager.gd")
+const VFXScript := preload("res://src/vfx/SpecialVFXLayer.gd")
+
+const FOG_COLS := 16
+const FOG_ROWS := 12
+
+var hero: CharacterBody2D
+var projectile_mgr: Node2D
+var vfx_layer: Node2D
+var arena_root: Node2D
+var entities_root: Node2D
+var canvas_mod: CanvasModulate
+var floor_layer: Node2D
+
+# Run State
+var act_index: int = 0
+var chamber_in_act: int = 1 # 1..3 combat, 4 boss
+var chamber_kind: String = "combat" # combat, hobbit, shop, boss
+var total_chambers_cleared: int = 0
+var gold: int = 15
+var mithril_earned: int = 0
+var kills: int = 0
+var run_time: float = 0.0
+var is_paused: bool = false
+var run_over: bool = false
+var new_unlocks: Array[String] = []
+var active_boons: Array[Dictionary] = []
+var hobbit_blessings: Array[String] = []
+var shop_purchases: Array[String] = []
+var visited_hobbit_this_act: bool = false
+var visited_shop_this_act: bool = false
+
+# Arena Geometry & Interactive Props
+var arena_half: Vector2 = Vector2(960.0, 660.0)
+var walls: Array[Dictionary] = []
+var pillars: Array[Dictionary] = []
+var hazards: Array[Dictionary] = []
+var barrels: Array[Dictionary] = []
+var caches: Array[Dictionary] = []
+var braziers: Array[Vector2] = []
+var pickups: Array[Dictionary] = []
+var doors: Array[Dictionary] = []
+var room_pedestal: Dictionary = {} # Boon orb / Hobbit NPC / Shop Cart
+var fog_grid: PackedByteArray = PackedByteArray()
+
+# Wave & Encounter State
+var active_enemies: Array[Node2D] = []
+var active_bosses: Array[Node2D] = []
+var active_allies: Array[Node2D] = []
+var pending_waves: Array = []
+var current_wave_idx: int = 0
+var total_waves: int = 1
+var room_cleared: bool = false
+var boon_claimed: bool = false
+var hobbit_claimed: bool = false
+var current_hobbit: Dictionary = {}
+var current_room_title: String = ""
+var current_biome: Dictionary = {}
+var nearby_prompt: Dictionary = {}
+var _hazard_tick: float = 0.0
+var _time: float = 0.0
+
+
+func _ready() -> void:
+	z_index = 0
+	canvas_mod = CanvasModulate.new()
+	canvas_mod.color = Color("#b8c8ba")
+	add_child(canvas_mod)
+
+	floor_layer = Node2D.new()
+	floor_layer.z_index = -20
+	add_child(floor_layer)
+
+	arena_root = Node2D.new()
+	arena_root.z_index = -5
+	add_child(arena_root)
+
+	entities_root = Node2D.new()
+	entities_root.y_sort_enabled = true
+	entities_root.z_index = 5
+	add_child(entities_root)
+
+	projectile_mgr = ProjectileScript.new()
+	projectile_mgr.z_index = 25
+	add_child(projectile_mgr)
+
+	vfx_layer = VFXScript.new()
+	vfx_layer.z_index = 40
+	add_child(vfx_layer)
+
+	# Initialize Hero with Mirror of Galadriel bonuses!
+	hero = HeroScript.new()
+	hero.is_hub_mode = false
+	hero.vfx_layer = vfx_layer
+	hero.proj_manager = projectile_mgr
+	hero.enemies_provider = Callable(self, "get_combat_targets")
+	hero.hero_died.connect(_on_hero_died)
+	hero.ring_toggled.connect(_on_ring_toggled)
+	entities_root.add_child(hero)
+
+	var cam := Camera2D.new()
+	cam.position_smoothing_enabled = true
+	cam.position_smoothing_speed = 8.0
+	cam.zoom = Vector2(1.0, 1.0)
+	hero.add_child(cam)
+	cam.make_current()
+
+	var hero_id := String(SaveManager.current_save.get("selected_hero_id", "aragorn"))
+	var weapon_id := String(SaveManager.current_save.get("selected_weapon_id", "sword"))
+	var run_mods: Dictionary = RunCatalog.create_base_run_mods(hero_id, DataRegistry.get_hero_mirror_totals(hero_id), SaveManager.get_hero_skill_rank(hero_id, "star_arrows"))
+	hero.apply_loadout(hero_id, weapon_id, run_mods)
+	hero.max_hp = float(int(hero.hero_data["max_hp"]) + int(hero.mods.get("bonus_max_hp", 0)))
+	hero.hp = hero.max_hp
+	hero.shield = float(hero.mods.get("room_shield", 0))
+	hero.death_defiances = int(hero.mods.get("extra_lives", 0))
+	gold = int(hero.mods.get("start_gold", 15))
+
+	projectile_mgr.hero_ref = hero
+	projectile_mgr.vfx_layer = vfx_layer
+	projectile_mgr.enemies_provider = Callable(self, "get_combat_targets")
+	projectile_mgr.allies_provider = Callable(self, "get_alive_allies")
+
+	# Record run attempt in save stats
+	var stats: Dictionary = SaveManager.current_save.get("stats", {})
+	stats["runs_attempted"] = int(stats.get("runs_attempted", 0)) + 1
+	SaveManager.current_save["stats"] = stats
+	SaveManager.persist()
+
+	start_chamber(0, 1, "combat")
+
+
+func _process(delta: float) -> void:
+	if run_over:
+		return
+	if Input.is_action_just_pressed("pause") or Input.is_action_just_pressed("inspect_build"):
+		set_run_paused(not is_paused)
+		return
+	if is_paused:
+		return
+
+	_time += delta
+	run_time += delta
+	_update_fog_of_war()
+	_update_pickups(delta)
+	_update_hazards(delta)
+	_update_barrels_from_attacks()
+	_update_nearby_prompt()
+
+	if Input.is_action_just_pressed("interact") and not nearby_prompt.is_empty():
+		trigger_nearby_interaction()
+
+	# Clean dead entries & check wave / room clear
+	_cleanup_lists()
+	if chamber_kind == "combat" and not room_cleared:
+		if active_enemies.is_empty():
+			if current_wave_idx < pending_waves.size():
+				_spawn_next_wave()
+			else:
+				_on_combat_room_cleared()
+
+	# Check Saruman's Orthanc immune barrier drop when his Uruks fall
+	if chamber_kind == "boss":
+		for b in active_bosses:
+			if is_instance_valid(b) and b.boss_id == "saruman" and b.shield_immune:
+				if active_enemies.is_empty():
+					b.shield_immune = false
+					GameEvents.toast_requested.emit("⚡ ORTHANC BARRIER SHATTERED — Strike Saruman now!", Color("#fde047"))
+					vfx_layer.spawn_ring(b.global_position, 175.0, Color("#fde047"), 6.0, 0.45)
+
+	queue_redraw()
+
+
+func set_run_paused(paused: bool) -> void:
+	is_paused = paused
+	if is_instance_valid(hero):
+		hero.input_locked = paused
+	for e in active_enemies:
+		if is_instance_valid(e):
+			e.set_physics_process(not paused)
+	for b in active_bosses:
+		if is_instance_valid(b):
+			b.set_physics_process(not paused)
+	for a in active_allies:
+		if is_instance_valid(a):
+			a.set_physics_process(not paused)
+	if is_instance_valid(projectile_mgr):
+		projectile_mgr.set_process(not paused)
+		projectile_mgr.set_physics_process(not paused)
+	GameEvents.run_pause_toggled.emit(paused)
+
+
+func get_combat_targets() -> Array:
+	var out: Array = []
+	for e in active_enemies:
+		if is_instance_valid(e) and e.get("alive"):
+			out.append(e)
+	for b in active_bosses:
+		if is_instance_valid(b) and b.get("alive"):
+			out.append(b)
+	return out
+
+
+func get_alive_allies() -> Array:
+	var out: Array = []
+	for a in active_allies:
+		if is_instance_valid(a) and a.get("alive"):
+			out.append(a)
+	return out
+
+
+func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
+	act_index = clampi(new_act, 0, RunCatalog.BIOMES.size() - 1)
+	chamber_in_act = new_chamber
+	chamber_kind = kind
+	current_biome = RunCatalog.BIOMES[act_index]
+	room_cleared = false
+	boon_claimed = false
+	hobbit_claimed = false
+	room_pedestal = {}
+	doors.clear()
+	pickups.clear()
+	barrels.clear()
+	caches.clear()
+	hazards.clear()
+	walls.clear()
+	pillars.clear()
+	braziers.clear()
+	pending_waves.clear()
+	current_wave_idx = 0
+	projectile_mgr.clear_all()
+
+	# Clear old entities & arena colliders
+	for e in active_enemies:
+		if is_instance_valid(e):
+			e.queue_free()
+	active_enemies.clear()
+	for b in active_bosses:
+		if is_instance_valid(b):
+			b.queue_free()
+	active_bosses.clear()
+	for a in active_allies:
+		if is_instance_valid(a):
+			a.queue_free()
+	active_allies.clear()
+	for child in arena_root.get_children():
+		child.queue_free()
+
+	# Record best act reached
+	var stats: Dictionary = SaveManager.current_save.get("stats", {})
+	if act_index + 1 > int(stats.get("best_act_reached", 1)):
+		stats["best_act_reached"] = act_index + 1
+		SaveManager.current_save["stats"] = stats
+		SaveManager.persist()
+
+	# Apply start-of-chamber Mirror/Boon Shield & Heal
+	var r_shield: int = int(hero.mods.get("room_shield", 0))
+	if r_shield > 0:
+		hero.shield = maxi(hero.shield, r_shield)
+	var r_heal: int = int(hero.mods.get("room_heal", 0))
+	if total_chambers_cleared > 0 and r_heal > 0:
+		hero.hp = mini(hero.max_hp, hero.hp + r_heal)
+
+	# Set Arena Dimensions & Lighting
+	arena_half = Vector2(960.0, 660.0) if kind == "combat" else Vector2(780.0, 480.0)
+	projectile_mgr.arena_bounds = Rect2(-arena_half, arena_half * 2.0)
+	canvas_mod.color = current_biome.get("ambient", Color("#b8c8ba"))
+	_reset_fog_of_war()
+	_build_chamber_geometry(kind)
+
+	# Place hero at Southern Entry
+	hero.global_position = Vector2(0.0, arena_half.y - 125.0)
+	hero.velocity = Vector2.ZERO
+
+	# Setup Encounter Content & Music
+	if kind == "combat":
+		AudioManager.set_theme(String(current_biome.get("music", "amon_hen")))
+		var rnames: Array = current_biome.get("room_names", ["Dark Halls"])
+		current_room_title = String(rnames[(chamber_in_act - 1) % rnames.size()])
+		var act_waves: Array = current_biome.get("waves", [])
+		var wave_set: Array = act_waves[(chamber_in_act - 1) % act_waves.size()]
+		pending_waves = wave_set.duplicate(true)
+		total_waves = pending_waves.size()
+		_spawn_next_wave()
+		# Guarantee a Mini-Boss in Chamber 2 or 3 for exciting progression!
+		if chamber_in_act == 2:
+			_spawn_miniboss()
+		GameEvents.chamber_banner_requested.emit(
+			"ACT %d • CHAMBER %d/4" % [act_index + 1, chamber_in_act],
+			current_room_title,
+			current_biome.get("brazier", Color("#fbbf24"))
+		)
+	elif kind == "hobbit":
+		AudioManager.set_theme("hobbit")
+		visited_hobbit_this_act = true
+		room_cleared = true
+		current_hobbit = RunCatalog.HOBBIT_ENCOUNTERS[randi() % RunCatalog.HOBBIT_ENCOUNTERS.size()]
+		current_room_title = "Fellowship Camp — %s" % String(current_hobbit["name"])
+		room_pedestal = {"kind": "hobbit", "pos": Vector2(0.0, -40.0), "label": "Talk to %s" % String(current_hobbit["name"]), "color": current_hobbit["color"]}
+		_spawn_exit_doors()
+		GameEvents.chamber_banner_requested.emit("SHADE OF THE SHIRE", current_room_title, Color("#86efac"))
+	elif kind == "shop":
+		AudioManager.set_theme("hobbit")
+		visited_shop_this_act = true
+		room_cleared = true
+		current_room_title = "Merry & Pippin's Second Breakfast Cart"
+		room_pedestal = {"kind": "shop", "pos": Vector2(0.0, -40.0), "label": "Browse Merry & Pippin's Cart", "color": Color("#f7a959")}
+		_spawn_exit_doors()
+		GameEvents.chamber_banner_requested.emit("SECOND BREAKFAST CART", "Act %d Supply Prices" % [act_index + 1], Color("#f7a959"))
+	elif kind == "boss":
+		AudioManager.set_theme("boss")
+		current_room_title = String(current_biome.get("boss_room_name", "Boss Arena"))
+		_spawn_act_boss(String(current_biome["boss_id"]))
+
+
+func _build_chamber_geometry(kind: String) -> void:
+	# Outer solid boundary walls
+	var t := 56.0
+	var hw := arena_half.x
+	var hh := arena_half.y
+	_add_solid_rect(Vector2(0.0, -hh - t * 0.5), Vector2(hw * 2.0 + t * 2.0, t))
+	_add_solid_rect(Vector2(0.0, hh + t * 0.5), Vector2(hw * 2.0 + t * 2.0, t))
+	_add_solid_rect(Vector2(-hw - t * 0.5, 0.0), Vector2(t, hh * 2.0 + t * 2.0))
+	_add_solid_rect(Vector2(hw + t * 0.5, 0.0), Vector2(t, hh * 2.0 + t * 2.0))
+
+	if kind == "combat":
+		# Distinct multi-chamber interior walls & pillars per chamber_in_act!
+		if chamber_in_act == 1:
+			walls = [
+				{"pos": Vector2(-410.0, 210.0), "size": Vector2(420.0, 62.0)},
+				{"pos": Vector2(410.0, 210.0), "size": Vector2(420.0, 62.0)},
+				{"pos": Vector2(-440.0, -210.0), "size": Vector2(420.0, 62.0)},
+				{"pos": Vector2(440.0, -210.0), "size": Vector2(420.0, 62.0)},
+			]
+			pillars = [{"pos": Vector2(-220.0, 0.0), "r": 30.0}, {"pos": Vector2(220.0, 0.0), "r": 30.0}]
+		elif chamber_in_act == 2:
+			walls = [
+				{"pos": Vector2(-460.0, 0.0), "size": Vector2(68.0, 390.0)},
+				{"pos": Vector2(460.0, 0.0), "size": Vector2(68.0, 390.0)},
+				{"pos": Vector2(0.0, -255.0), "size": Vector2(360.0, 62.0)},
+			]
+			pillars = [{"pos": Vector2(0.0, 30.0), "r": 38.0}, {"pos": Vector2(-720.0, -280.0), "r": 30.0}, {"pos": Vector2(720.0, 280.0), "r": 30.0}]
+		else:
+			walls = [
+				{"pos": Vector2(-340.0, -80.0), "size": Vector2(320.0, 62.0)},
+				{"pos": Vector2(340.0, 80.0), "size": Vector2(320.0, 62.0)},
+			]
+			pillars = [{"pos": Vector2(-560.0, -320.0), "r": 32.0}, {"pos": Vector2(560.0, -320.0), "r": 32.0}, {"pos": Vector2(-560.0, 320.0), "r": 32.0}, {"pos": Vector2(560.0, 320.0), "r": 32.0}]
+
+		# Biome hazards
+		var haz_type := "spike_grate" if act_index == 0 else ("frost_mist" if act_index == 1 else ("lava_pool" if act_index == 2 else "morgul_curse"))
+		hazards = [
+			{"pos": Vector2(-320.0, -20.0), "r": 76.0, "type": haz_type, "dps": 14.0 + float(act_index) * 4.0},
+			{"pos": Vector2(320.0, 20.0), "r": 76.0, "type": haz_type, "dps": 14.0 + float(act_index) * 4.0},
+		]
+		# Destructible Explosive Barrels / Magma Crystals
+		var b_type := "oil_barrel" if act_index <= 1 else ("powder_keg" if act_index == 2 else "magma_crystal")
+		barrels = [
+			{"pos": Vector2(-180.0, 140.0), "hp": 25.0, "alive": true, "type": b_type},
+			{"pos": Vector2(180.0, 140.0), "hp": 25.0, "alive": true, "type": b_type},
+			{"pos": Vector2(-680.0, -140.0), "hp": 25.0, "alive": true, "type": b_type},
+			{"pos": Vector2(680.0, -140.0), "hp": 25.0, "alive": true, "type": b_type},
+		]
+		# Discoverable Hidden Treasure Caches!
+		caches = [
+			{"pos": Vector2(-810.0, -490.0), "type": "gold_chest", "opened": false, "label": "Open Dwarven Chest"},
+			{"pos": Vector2(810.0, -490.0), "type": "lembas_cache", "opened": false, "label": "Claim Lembas Cache"},
+			{"pos": Vector2(810.0, 470.0), "type": "mithril_cache", "opened": false, "label": "Mine Mithril Vein"},
+		]
+		braziers = [Vector2(-640.0, -440.0), Vector2(640.0, -440.0), Vector2(-640.0, 440.0), Vector2(640.0, 440.0), Vector2(-190.0, -480.0), Vector2(190.0, -480.0)]
+	elif kind == "boss":
+		pillars = [
+			{"pos": Vector2(-410.0, -190.0), "r": 32.0}, {"pos": Vector2(410.0, -190.0), "r": 32.0},
+			{"pos": Vector2(-410.0, 190.0), "r": 32.0}, {"pos": Vector2(410.0, 190.0), "r": 32.0},
+		]
+		barrels = [
+			{"pos": Vector2(-560.0, 0.0), "hp": 25.0, "alive": true, "type": "oil_barrel" if act_index < 2 else "magma_crystal"},
+			{"pos": Vector2(560.0, 0.0), "hp": 25.0, "alive": true, "type": "oil_barrel" if act_index < 2 else "magma_crystal"},
+		]
+		caches = [{"pos": Vector2(-650.0, 290.0), "type": "lembas_cache", "opened": false, "label": "Claim Lembas Cache"}]
+		braziers = [Vector2(-590.0, -310.0), Vector2(590.0, -310.0), Vector2(-590.0, 310.0), Vector2(590.0, 310.0)]
+	else:
+		# Peaceful Hobbit Camp or Merry & Pippin Supply Cart clearing
+		braziers = [Vector2(-240.0, -140.0), Vector2(240.0, -140.0), Vector2(-240.0, 140.0), Vector2(240.0, 140.0)]
+
+	# Create physics colliders for interior walls & pillars
+	for w in walls:
+		_add_solid_rect(w["pos"], w["size"])
+	for p in pillars:
+		_add_solid_circle(p["pos"], float(p["r"]))
+
+	# Add warm flickering PointLight2D braziers!
+	var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png") if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png") else null
+	if light_tex != null:
+		for bp in braziers:
+			var pl := PointLight2D.new()
+			pl.position = bp
+			pl.texture = light_tex
+			pl.texture_scale = 2.1
+			pl.energy = 1.15
+			pl.color = current_biome.get("brazier", Color("#ffaa44"))
+			arena_root.add_child(pl)
+
+
+func _add_solid_rect(center: Vector2, sz: Vector2) -> void:
+	var sb := StaticBody2D.new()
+	sb.position = center
+	var col := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = sz
+	col.shape = rect
+	sb.add_child(col)
+	arena_root.add_child(sb)
+
+
+func _add_solid_circle(center: Vector2, radius: float) -> void:
+	var sb := StaticBody2D.new()
+	sb.position = center
+	var col := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = radius
+	col.shape = circle
+	sb.add_child(col)
+	arena_root.add_child(sb)
+
+
+func _spawn_next_wave() -> void:
+	if current_wave_idx >= pending_waves.size():
+		return
+	var wave_ids: Array = pending_waves[current_wave_idx]
+	current_wave_idx += 1
+	var act_scale := 1.0 + float(act_index) * 0.14
+	for eid in wave_ids:
+		_spawn_enemy(String(eid), _pick_safe_spawn_pos(), act_scale, false)
+	if current_wave_idx > 1:
+		GameEvents.toast_requested.emit("⚔ Wave %d / %d incoming!" % [current_wave_idx, total_waves], current_biome.get("brazier", Color("#fbbf24")))
+
+
+func _spawn_enemy(eid: String, pos: Vector2, act_scale: float, hunt_allies: bool) -> Node2D:
+	var def: Dictionary = RunCatalog.ENEMY_TYPES.get(eid, RunCatalog.ENEMY_TYPES["orc"])
+	var unit := EnemyScript.new()
+	unit.setup_from_def(def, act_scale, false)
+	unit.global_position = pos
+	unit.hero_ref = hero
+	unit.allies_ref = active_allies
+	unit.hunt_allies = hunt_allies
+	unit.projectile_mgr = projectile_mgr
+	unit.vfx_layer = vfx_layer
+	unit.died.connect(_on_enemy_died)
+	entities_root.add_child(unit)
+	active_enemies.append(unit)
+	SaveManager.record_encounter("enemies", eid)
+	return unit
+
+
+func _spawn_miniboss() -> void:
+	var mb_def: Dictionary = RunCatalog.pick_miniboss_for_act(act_index)
+	var unit := EnemyScript.new()
+	unit.setup_from_def(mb_def, 1.0, true)
+	unit.global_position = Vector2(0.0, -340.0)
+	unit.hero_ref = hero
+	unit.allies_ref = active_allies
+	unit.projectile_mgr = projectile_mgr
+	unit.vfx_layer = vfx_layer
+	unit.died.connect(_on_enemy_died)
+	entities_root.add_child(unit)
+	active_enemies.append(unit)
+	SaveManager.record_encounter("mini_bosses", String(mb_def["id"]))
+	GameEvents.toast_requested.emit("👑 ELITE MINI-BOSS: %s!" % String(mb_def["name"]), Color("#fbbf24"))
+
+
+func _spawn_act_boss(boss_id: String) -> void:
+	SaveManager.record_encounter("bosses", boss_id)
+	var def: Dictionary = RunCatalog.BOSS_DEFINITIONS.get(boss_id, RunCatalog.BOSS_DEFINITIONS["boromir"])
+	var boss := BossScript.new()
+	boss.setup_boss(boss_id, false)
+	boss.global_position = Vector2(0.0, -220.0)
+	boss.hero_ref = hero
+	boss.allies_ref = active_allies
+	boss.projectile_mgr = projectile_mgr
+	boss.vfx_layer = vfx_layer
+	boss.arena_half = arena_half
+	boss.boss_defeated.connect(_on_boss_defeated)
+	boss.clone_requested.connect(_on_boss_clone_requested)
+	boss.minions_requested.connect(_on_boss_minions_requested)
+	entities_root.add_child(boss)
+	active_bosses.append(boss)
+
+	# Act I Corrupted Boromir: Spawn Frodo & Sam allies to protect!
+	if boss_id == "boromir":
+		for pair in [["frodo", Vector2(-210.0, 260.0)], ["sam", Vector2(210.0, 260.0)]]:
+			var ally := HobbitAllyScript.new()
+			ally.setup_hobbit(String(pair[0]), pair[1])
+			ally.enemies_provider = Callable(self, "get_combat_targets")
+			ally.vfx_layer = vfx_layer
+			ally.arena_half = arena_half
+			ally.ally_fell.connect(_on_hobbit_ally_fell)
+			entities_root.add_child(ally)
+			active_allies.append(ally)
+		# Immediate Orc hunters chasing Frodo & Sam!
+		_spawn_enemy("orc", Vector2(-340.0, -140.0), 1.0, true)
+		_spawn_enemy("orc", Vector2(340.0, -140.0), 1.0, true)
+
+	AudioManager.play_sfx("boss_roar", 0.04, -3.0)
+	GameEvents.chamber_banner_requested.emit(String(def["name"]), String(def["subtitle"]), def["glow"])
+	GameEvents.toast_requested.emit(String(def["quote"]), def["glow"])
+
+
+func _on_boss_clone_requested(_parent: Node2D, clone_pos: Vector2, clone_hp: float) -> void:
+	if active_bosses.size() >= 3:
+		return
+	var clone := BossScript.new()
+	clone.setup_boss("nazgul", true, clone_hp)
+	clone.global_position = clone_pos
+	clone.hero_ref = hero
+	clone.allies_ref = active_allies
+	clone.projectile_mgr = projectile_mgr
+	clone.vfx_layer = vfx_layer
+	clone.arena_half = arena_half
+	clone.boss_defeated.connect(_on_boss_defeated)
+	entities_root.add_child(clone)
+	active_bosses.append(clone)
+
+
+func _on_boss_minions_requested(enemy_types: Array, hunt_allies: bool) -> void:
+	if active_enemies.size() >= 8:
+		return
+	for eid in enemy_types:
+		_spawn_enemy(String(eid), _pick_safe_spawn_pos(), 1.0 + float(act_index) * 0.12, hunt_allies)
+
+
+func _on_enemy_died(unit: Node2D, g_drop: int, m_drop: int, is_mini: bool) -> void:
+	kills += 1
+	var kill_heal: int = int(hero.mods.get("kill_heal", 0))
+	if kill_heal > 0 and hero.hp > 0:
+		hero.hp = mini(hero.max_hp, hero.hp + kill_heal)
+	_spawn_pickup(unit.global_position, "gold", g_drop)
+	if m_drop > 0:
+		_spawn_pickup(unit.global_position + Vector2(18.0, -10.0), "mithril", m_drop)
+	if is_mini:
+		GameEvents.toast_requested.emit("👑 Mini-Boss Vanquished! +%dg & +%d Mithril!" % [g_drop, m_drop], Color("#fbbf24"))
+
+
+func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
+	if boss_node.is_clone:
+		GameEvents.toast_requested.emit("💨 That Ringwraith was a phantom illusion! Keep hunting the true Nazgûl!", Color("#5eead4"))
+		return
+
+	# True Boss Defeated! Clear remaining clones & minions
+	for b in active_bosses:
+		if is_instance_valid(b) and b != boss_node:
+			b.alive = false
+			b.queue_free()
+	active_bosses.clear()
+	for e in active_enemies:
+		if is_instance_valid(e):
+			e.alive = false
+			e.queue_free()
+	active_enemies.clear()
+
+	var def: Dictionary = RunCatalog.BOSS_DEFINITIONS.get(boss_id, {})
+	var m_gain: int = int(def.get("mithril", 20))
+	var g_gain: int = int(def.get("gold", 50))
+	mithril_earned += m_gain
+	gold += g_gain
+	total_chambers_cleared += 1
+	room_cleared = true
+	AudioManager.play_sfx("victory", 0.04, -3.0)
+
+	# Persist boss victory & Hero/Weapon/One Ring unlocks!
+	var def_map: Dictionary = SaveManager.current_save.get("defeated_bosses", {})
+	def_map[boss_id] = true
+	SaveManager.current_save["defeated_bosses"] = def_map
+
+	var unlocked_heroes: Array = SaveManager.current_save.get("unlocked_heroes", [])
+	for hid in def.get("unlock_heroes", []):
+		if not (String(hid) in unlocked_heroes):
+			unlocked_heroes.append(String(hid))
+			new_unlocks.append("Hero Unlocked: %s" % String(DataRegistry.get_hero(String(hid))["name"]))
+	SaveManager.current_save["unlocked_heroes"] = unlocked_heroes
+
+	var unlocked_weapons: Array = SaveManager.current_save.get("unlocked_weapons", [])
+	for wid in def.get("unlock_weapons", []):
+		if not (String(wid) in unlocked_weapons):
+			unlocked_weapons.append(String(wid))
+			new_unlocks.append("Weapon Unlocked: %s" % String(DataRegistry.get_weapon(String(wid))["name"]))
+	SaveManager.current_save["unlocked_weapons"] = unlocked_weapons
+
+	if bool(def.get("unlock_one_ring", false)) and not bool(SaveManager.current_save.get("one_ring_unlocked", false)):
+		SaveManager.current_save["one_ring_unlocked"] = true
+		new_unlocks.append("Relic Unlocked: THE ONE RING!")
+
+	SaveManager.persist()
+
+	if boss_id == "sauron":
+		_finish_run(true, "You shattered Sauron's dominion at Mount Doom and saved Middle-earth!")
+	else:
+		# Spawn Boss Boon Orb + Exit Portal to Next Act!
+		var giver: Dictionary = RunCatalog.BOON_GIVERS[randi() % RunCatalog.BOON_GIVERS.size()]
+		room_pedestal = {"kind": "boon", "pos": Vector2(0.0, -40.0), "giver": giver, "label": "Claim %s's Victory Boon" % String(giver["name"]), "color": giver["color"]}
+		_spawn_exit_doors()
+		GameEvents.toast_requested.emit("🏆 %s VANQUISHED! +%d Mithril & +%dg!" % [String(def.get("name", "Boss")), m_gain, g_gain], Color("#fbbf24"))
+
+
+func _on_hobbit_ally_fell(_ally_id: String, ally_name: String) -> void:
+	if run_over:
+		return
+	_finish_run(false, "%s fell at Amon Hen before the Fellowship could escape!" % ally_name)
+
+
+func _on_hero_died() -> void:
+	if run_over:
+		return
+	_finish_run(false, "You fell in %s (%s). Carry your Mithril back to the Mirror of Galadriel!" % [String(current_biome.get("short_name", "Middle-earth")), current_room_title])
+
+
+func _on_ring_toggled(active: bool) -> void:
+	GameEvents.toast_requested.emit("💍 THE ONE RING ACTIVE — Unseen Power!" if active else "💍 The One Ring fades back to shadow.", Color("#fbbf24"))
+
+
+func _on_combat_room_cleared() -> void:
+	room_cleared = true
+	total_chambers_cleared += 1
+	var room_mithril := 4 + act_index * 2
+	mithril_earned += room_mithril
+	gold += 14 + act_index * 6
+	AudioManager.play_sfx("door_open", 0.04, -5.0)
+	var giver: Dictionary = RunCatalog.BOON_GIVERS[randi() % RunCatalog.BOON_GIVERS.size()]
+	room_pedestal = {
+		"kind": "boon",
+		"pos": Vector2(0.0, -40.0),
+		"giver": giver,
+		"label": "Accept %s's Boon" % String(giver["name"]),
+		"color": giver["color"],
+	}
+	_spawn_exit_doors()
+	GameEvents.toast_requested.emit("✦ Chamber Cleared! +%d Mithril — Claim your Valar Boon or choose the next door!" % room_mithril, Color("#fde047"))
+
+
+func _spawn_exit_doors() -> void:
+	doors.clear()
+	var y_pos := -arena_half.y + 62.0
+	if chamber_kind == "boss":
+		var next_biome: Dictionary = RunCatalog.BIOMES[mini(act_index + 1, RunCatalog.BIOMES.size() - 1)]
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Advance to Act %d: %s" % [act_index + 2, String(next_biome["short_name"])], "target_act": act_index + 1, "target_chamber": 1, "target_kind": "combat", "color": Color("#fbbf24")})
+	elif chamber_kind == "combat":
+		if chamber_in_act == 1:
+			if not visited_hobbit_this_act:
+				doors.append({"pos": Vector2(-240.0, y_pos), "label": "Hobbit Camp (Free Aid & Healing)", "target_act": act_index, "target_chamber": 1, "target_kind": "hobbit", "color": Color("#86efac")})
+			doors.append({"pos": Vector2(240.0 if not visited_hobbit_this_act else 0.0, y_pos), "label": "Chamber 2 (Combat + Mini-Boss)", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": Color("#7dd3fc")})
+		elif chamber_in_act == 2:
+			if not visited_shop_this_act:
+				doors.append({"pos": Vector2(-240.0, y_pos), "label": "Merry & Pippin Supply Cart (Shop)", "target_act": act_index, "target_chamber": 2, "target_kind": "shop", "color": Color("#f7a959")})
+			doors.append({"pos": Vector2(240.0 if not visited_shop_this_act else 0.0, y_pos), "label": "Chamber 3 (Elite Waves)", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": Color("#fb923c")})
+		else:
+			var boss_def: Dictionary = RunCatalog.BOSS_DEFINITIONS.get(String(current_biome["boss_id"]), {})
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "BOSS GATE: %s" % String(boss_def.get("name", "Boss")), "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#ef4444")})
+	elif chamber_kind == "hobbit":
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue to Chamber 2 (Combat + Mini-Boss)", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": Color("#7dd3fc")})
+	elif chamber_kind == "shop":
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue to Chamber 3 (Elite Waves)", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": Color("#fb923c")})
+
+
+func _spawn_pickup(pos: Vector2, kind: String, amount: int) -> void:
+	pickups.append({"pos": pos, "kind": kind, "amount": amount, "age": 0.0})
+
+
+func _update_pickups(delta: float) -> void:
+	for i in range(pickups.size() - 1, -1, -1):
+		var pk: Dictionary = pickups[i]
+		pk["age"] = float(pk["age"]) + delta
+		var ppos: Vector2 = pk["pos"]
+		var d := ppos.distance_to(hero.global_position)
+		if d < 220.0:
+			ppos = ppos.move_toward(hero.global_position, 420.0 * delta)
+			pk["pos"] = ppos
+		if d < 32.0:
+			var k := String(pk["kind"])
+			var amt := int(pk["amount"])
+			if k == "gold":
+				gold += amt
+			elif k == "mithril":
+				mithril_earned += amt
+			AudioManager.play_sfx("pickup", 0.1, -9.0)
+			pickups.remove_at(i)
+
+
+func _update_hazards(delta: float) -> void:
+	_hazard_tick += delta
+	if _hazard_tick < 0.45:
+		return
+	_hazard_tick = 0.0
+	for h in hazards:
+		var hp_pos: Vector2 = h["pos"]
+		var hr: float = float(h["r"])
+		if hero.global_position.distance_to(hp_pos) < hr and hero.dash_timer <= 0.0:
+			hero.take_damage(float(h["dps"]) * 0.45, hp_pos)
+
+
+func _update_barrels_from_attacks() -> void:
+	# Detonate barrels when hero strikes near them or enemy/hero projectiles pass through!
+	for b in barrels:
+		if not bool(b["alive"]):
+			continue
+		var bpos: Vector2 = b["pos"]
+		var hit_it := false
+		if hero.attack_anim > 0.08 and hero.global_position.distance_to(bpos) < 120.0:
+			hit_it = true
+		if not hit_it and projectile_mgr != null:
+			for p in projectile_mgr.projectiles:
+				if (p["pos"] as Vector2).distance_to(bpos) < 34.0:
+					hit_it = true
+					break
+		if hit_it:
+			b["alive"] = false
+			_detonate_barrel(bpos, String(b["type"]))
+
+
+func _detonate_barrel(pos: Vector2, _btype: String) -> void:
+	AudioManager.play_sfx("barrel_boom", 0.08, -5.0)
+	vfx_layer.spawn_ring(pos, 155.0, Color("#ff6a1a"), 7.0, 0.48)
+	for t in get_combat_targets():
+		if is_instance_valid(t) and t.global_position.distance_to(pos) <= 165.0:
+			t.take_hit(95.0 + float(act_index) * 28.0, true, Color("#ff7024"), "barrel", 0.0)
+			if t.has_method("apply_burn"):
+				t.apply_burn(22.0, 3.0)
+
+
+func _update_nearby_prompt() -> void:
+	nearby_prompt = {}
+	var best_d := 118.0
+	if not room_pedestal.is_empty():
+		var ppos: Vector2 = room_pedestal["pos"]
+		var pd := hero.global_position.distance_to(ppos)
+		if pd < best_d:
+			best_d = pd
+			nearby_prompt = {"type": "pedestal", "label": String(room_pedestal["label"]), "data": room_pedestal}
+	for c in caches:
+		if not bool(c["opened"]):
+			var cd := hero.global_position.distance_to(c["pos"])
+			if cd < best_d:
+				best_d = cd
+				nearby_prompt = {"type": "cache", "label": String(c["label"]), "data": c}
+	for d in doors:
+		var dd := hero.global_position.distance_to(d["pos"])
+		if dd < best_d + 22.0:
+			best_d = dd
+			nearby_prompt = {"type": "door", "label": String(d["label"]), "data": d}
+
+
+func trigger_nearby_interaction() -> void:
+	if nearby_prompt.is_empty():
+		return
+	var ptype := String(nearby_prompt["type"])
+	var data: Dictionary = nearby_prompt["data"]
+	if ptype == "pedestal":
+		var kind := String(data["kind"])
+		if kind == "boon" and not boon_claimed:
+			open_boon_draft(data.get("giver", {}))
+		elif kind == "hobbit" and not hobbit_claimed:
+			set_run_paused(true)
+			GameEvents.hobbit_camp_requested.emit(current_hobbit)
+		elif kind == "shop":
+			set_run_paused(true)
+			GameEvents.shire_shop_requested.emit(act_index)
+	elif ptype == "cache":
+		data["opened"] = true
+		var ctype := String(data["type"])
+		if ctype == "gold_chest":
+			var amt := 28 + act_index * 12
+			gold += amt
+			AudioManager.play_sfx("pickup", 0.06, -5.0)
+			GameEvents.toast_requested.emit("🪙 Dwarven Chest opened: +%d Gold!" % amt, Color("#fbbf24"))
+		elif ctype == "lembas_cache":
+			var heal_amt := 36
+			hero.hp = mini(hero.max_hp, hero.hp + heal_amt)
+			AudioManager.play_sfx("heal", 0.05, -5.0)
+			GameEvents.toast_requested.emit("🌿 Lembas Cache: Restored +%d HP!" % heal_amt, Color("#4ade80"))
+		elif ctype == "mithril_cache":
+			var m_amt := 7 + act_index * 2
+			mithril_earned += m_amt
+			AudioManager.play_sfx("boon", 0.06, -5.0)
+			GameEvents.toast_requested.emit("💎 Mithril Vein mined: +%d Mithril!" % m_amt, Color("#7dd3fc"))
+	elif ptype == "door":
+		AudioManager.play_sfx("door_open", 0.05, -5.0)
+		var next_act := int(data["target_act"])
+		if next_act != act_index:
+			visited_hobbit_this_act = false
+			visited_shop_this_act = false
+		start_chamber(next_act, int(data["target_chamber"]), String(data["target_kind"]))
+
+
+func open_boon_draft(giver_override: Dictionary = {}) -> void:
+	var w_group := String(hero.weapon_data.get("group", "swords"))
+	var giver_id := String(giver_override.get("id", ""))
+	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id)
+	set_run_paused(true)
+	GameEvents.boon_draft_requested.emit(draft["giver"], draft["choices"])
+
+
+func apply_selected_boon(choice: Dictionary) -> void:
+	RunCatalog.apply_boon_choice(choice, hero, active_boons)
+	boon_claimed = true
+	room_pedestal = {}
+	AudioManager.play_sfx("boon", 0.04, -4.0)
+	GameEvents.toast_requested.emit("✦ Blessing Acquired: %s!" % String(choice["name"]), choice.get("rarity", {}).get("color", Color("#fbbf24")))
+	set_run_paused(false)
+
+
+func apply_hobbit_offer(offer: Dictionary) -> void:
+	var oid := String(offer["id"])
+	match oid:
+		"phial_galadriel":
+			hero.hp = mini(hero.max_hp, hero.hp + 45)
+			hero.mods["cast_dmg_mult"] = float(hero.mods["cast_dmg_mult"]) + 0.40
+		"sting_warning":
+			hero.mods["crit_chance"] = float(hero.mods["crit_chance"]) + 0.15
+			hero.mods["attack_speed_mult"] = float(hero.mods["attack_speed_mult"]) + 0.20
+		"elven_cloak":
+			hero.mods["damage_reduction"] = minf(0.62, float(hero.mods["damage_reduction"]) + 0.12)
+			hero.shield += 25
+		"lembas_feast":
+			hero.max_hp += 25
+			hero.hp = mini(hero.max_hp, hero.hp + int(round(float(hero.max_hp) * 0.75)))
+		"sam_loyalty":
+			hero.death_defiances += 1
+			hero.hp = mini(hero.max_hp, hero.hp + 30)
+		"shire_salt":
+			hero.mods["attack_dmg_mult"] = float(hero.mods["attack_dmg_mult"]) + 0.20
+			hero.mods["special_dmg_mult"] = float(hero.mods["special_dmg_mult"]) + 0.20
+			gold += 25
+		"mithril_shirt":
+			hero.mods["room_shield"] = int(hero.mods["room_shield"]) + 30
+			hero.shield += 45
+			hero.mods["damage_reduction"] = minf(0.62, float(hero.mods["damage_reduction"]) + 0.10)
+		"erebor_purse":
+			gold += 65
+			mithril_earned += 16
+		"old_toby":
+			hero.hp = mini(hero.max_hp, hero.hp + 40)
+			hero.mods["move_speed_mult"] = float(hero.mods["move_speed_mult"]) + 0.18
+			hero.mods["dash_cd_mult"] = maxf(0.45, float(hero.mods["dash_cd_mult"]) * 0.82)
+	hobbit_blessings.append(String(offer["name"]))
+	hobbit_claimed = true
+	room_pedestal = {}
+	AudioManager.play_sfx("heal", 0.05, -4.0)
+	GameEvents.toast_requested.emit("🌿 Received %s!" % String(offer["name"]), Color("#86efac"))
+	set_run_paused(false)
+
+
+func buy_shop_item(item: Dictionary) -> bool:
+	var cost := RunCatalog.get_shop_item_cost(item, act_index)
+	if gold < cost:
+		return false
+	gold -= cost
+	var sid := String(item["id"])
+	match sid:
+		"shop_lembas":
+			hero.hp = mini(hero.max_hp, hero.hp + 50)
+		"shop_pipeweed":
+			hero.mods["attack_speed_mult"] = float(hero.mods["attack_speed_mult"]) + 0.12
+			hero.mods["move_speed_mult"] = float(hero.mods["move_speed_mult"]) + 0.10
+			hero.shield += 25
+		"shop_mithril":
+			mithril_earned += 18
+		"shop_miruvor":
+			hero.max_hp += 20
+			hero.hp += 20
+			hero.mods["attack_dmg_mult"] = float(hero.mods["attack_dmg_mult"]) + 0.12
+			hero.mods["special_dmg_mult"] = float(hero.mods["special_dmg_mult"]) + 0.12
+		"shop_barrow_whetstone":
+			hero.mods["crit_chance"] = float(hero.mods["crit_chance"]) + 0.10
+			hero.mods["boss_dmg_mult"] = float(hero.mods["boss_dmg_mult"]) + 0.20
+	shop_purchases.append("%s (%dg)" % [String(item["name"]), cost])
+	AudioManager.play_sfx("pickup", 0.05, -4.0)
+	GameEvents.toast_requested.emit("🛒 Purchased %s!" % String(item["name"]), Color("#fbbf24"))
+	return true
+
+
+func retreat_to_rivendell() -> void:
+	if run_over:
+		return
+	_finish_run(false, "You retreated safely to Rivendell with your gathered Mithril.")
+
+
+func _finish_run(victory: bool, reason: String) -> void:
+	run_over = true
+	set_run_paused(true)
+	AudioManager.play_sfx("victory" if victory else "defeat", 0.03, -3.0)
+
+	# Bank earned Mithril + update persistent stats!
+	SaveManager.current_save["mithril"] = int(SaveManager.current_save.get("mithril", 0)) + mithril_earned
+	var stats: Dictionary = SaveManager.current_save.get("stats", {})
+	stats["total_kills"] = int(stats.get("total_kills", 0)) + kills
+	if victory:
+		stats["runs_cleared"] = int(stats.get("runs_cleared", 0)) + 1
+	SaveManager.current_save["stats"] = stats
+	var onb: Dictionary = SaveManager.current_save.get("onboarding", {})
+	onb["completed"] = true
+	SaveManager.current_save["onboarding"] = onb
+	SaveManager.persist()
+
+	GameEvents.run_finished.emit({
+		"victory": victory,
+		"reason": reason,
+		"act_reached": act_index + 1,
+		"biome_name": String(current_biome.get("short_name", "Middle-earth")),
+		"chambers_cleared": total_chambers_cleared,
+		"kills": kills,
+		"gold": gold,
+		"mithril_earned": mithril_earned,
+		"total_mithril": int(SaveManager.current_save.get("mithril", 0)),
+		"run_time": run_time,
+		"new_unlocks": new_unlocks,
+		"mirror_tip": not bool(onb.get("mirror_guided", false)) and int(SaveManager.current_save.get("mithril", 0)) >= 20,
+	})
+
+
+func _reset_fog_of_war() -> void:
+	fog_grid.resize(FOG_COLS * FOG_ROWS)
+	for i in range(fog_grid.size()):
+		fog_grid[i] = 0
+
+
+func _update_fog_of_war() -> void:
+	if not is_instance_valid(hero):
+		return
+	var nx := clampf((hero.global_position.x + arena_half.x) / (arena_half.x * 2.0), 0.0, 0.999)
+	var ny := clampf((hero.global_position.y + arena_half.y) / (arena_half.y * 2.0), 0.0, 0.999)
+	var cx := int(nx * float(FOG_COLS))
+	var cy := int(ny * float(FOG_ROWS))
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var tx := cx + dx
+			var ty := cy + dy
+			if tx >= 0 and tx < FOG_COLS and ty >= 0 and ty < FOG_ROWS:
+				fog_grid[ty * FOG_COLS + tx] = 1
+
+
+func _pick_safe_spawn_pos() -> Vector2:
+	for _try in range(18):
+		var px := randf_range(-arena_half.x + 110.0, arena_half.x - 110.0)
+		var py := randf_range(-arena_half.y + 110.0, arena_half.y - 240.0)
+		var cand := Vector2(px, py)
+		if is_instance_valid(hero) and cand.distance_to(hero.global_position) < 250.0:
+			continue
+		var blocked := false
+		for w in walls:
+			var r := Rect2((w["pos"] as Vector2) - (w["size"] as Vector2) * 0.5 - Vector2(30.0, 30.0), (w["size"] as Vector2) + Vector2(60.0, 60.0))
+			if r.has_point(cand):
+				blocked = true
+				break
+		if not blocked:
+			return cand
+	return Vector2(0.0, -260.0)
+
+
+func _cleanup_lists() -> void:
+	for i in range(active_enemies.size() - 1, -1, -1):
+		if not is_instance_valid(active_enemies[i]) or not active_enemies[i].get("alive"):
+			active_enemies.remove_at(i)
+	for i in range(active_bosses.size() - 1, -1, -1):
+		if not is_instance_valid(active_bosses[i]) or not active_bosses[i].get("alive"):
+			active_bosses.remove_at(i)
+	for i in range(active_allies.size() - 1, -1, -1):
+		if not is_instance_valid(active_allies[i]) or not active_allies[i].get("alive"):
+			active_allies.remove_at(i)
+
+
+func _draw() -> void:
+	if current_biome.is_empty():
+		return
+	var hw := arena_half.x
+	var hh := arena_half.y
+	var floor_a: Color = current_biome.get("floor_a", Color("#233228"))
+	var floor_b: Color = current_biome.get("floor_b", Color("#1b2720"))
+	var wall_top: Color = current_biome.get("wall_top", Color("#384d3f"))
+	var wall_side: Color = current_biome.get("wall_side", Color("#16221b"))
+	var trim: Color = current_biome.get("trim", Color("#6d9174"))
+	var braz_col: Color = current_biome.get("brazier", Color("#ffaa44"))
+
+	# Deep outer void backdrop
+	draw_rect(Rect2(-hw - 700.0, -hh - 500.0, hw * 2.0 + 1400.0, hh * 2.0 + 1000.0), floor_b.darkened(0.68))
+
+	# Flagstone checkerboard tile floor
+	var tile := 96.0
+	var x := -hw
+	var col_i := 0
+	while x < hw:
+		var y := -hh
+		var row_i := 0
+		while y < hh:
+			var w_t := minf(tile, hw - x)
+			var h_t := minf(tile, hh - y)
+			draw_rect(Rect2(x, y, w_t, h_t), floor_a if (col_i + row_i) % 2 == 0 else floor_b)
+			draw_rect(Rect2(x, y, w_t, h_t), trim.darkened(0.45), false, 1.0)
+			y += tile
+			row_i += 1
+		x += tile
+		col_i += 1
+
+	# Outer stone fortress rim
+	draw_rect(Rect2(-hw - 26.0, -hh - 26.0, hw * 2.0 + 52.0, hh * 2.0 + 52.0), wall_side, false, 28.0)
+	draw_rect(Rect2(-hw, -hh, hw * 2.0, hh * 2.0), trim, false, 4.0)
+
+	# Hazards
+	for h in hazards:
+		var hp_pos: Vector2 = h["pos"]
+		var hr: float = float(h["r"])
+		var htype := String(h["type"])
+		var hcol := Color("#ff491c") if htype == "lava_pool" else (Color("#38bdf8") if htype == "frost_mist" else (Color("#2dd4bf") if htype == "morgul_curse" else Color("#94a3b8")))
+		var pulse := 0.25 + sin(_time * 4.0) * 0.08
+		draw_circle(hp_pos, hr, Color(hcol.r, hcol.g, hcol.b, pulse))
+		draw_arc(hp_pos, hr, 0.0, TAU, 32, Color(hcol.r, hcol.g, hcol.b, 0.78), 2.5, true)
+
+	# Interior 3D Extruded Stone Walls
+	for w in walls:
+		var wp: Vector2 = w["pos"]
+		var ws: Vector2 = w["size"]
+		var r_base := Rect2(wp - ws * 0.5, ws)
+		draw_rect(Rect2(r_base.position + Vector2(6.0, 10.0), r_base.size), Color(0.0, 0.0, 0.0, 0.35))
+		draw_rect(r_base, wall_side)
+		draw_rect(Rect2(r_base.position + Vector2(0.0, -14.0), r_base.size), wall_top)
+		draw_rect(Rect2(r_base.position + Vector2(0.0, -14.0), r_base.size), trim, false, 2.0)
+
+	# Stone Pillars
+	for p in pillars:
+		var pp: Vector2 = p["pos"]
+		var pr: float = float(p["r"])
+		draw_circle(pp + Vector2(5.0, 8.0), pr, Color(0.0, 0.0, 0.0, 0.4))
+		draw_circle(pp, pr, wall_side)
+		draw_circle(pp + Vector2(0.0, -14.0), pr * 0.92, wall_top)
+		draw_arc(pp + Vector2(0.0, -14.0), pr * 0.92, 0.0, TAU, 24, trim, 2.0, true)
+
+	# Flickering Braziers
+	for bp in braziers:
+		var flick := 1.0 + sin(_time * 11.0 + bp.x) * 0.16
+		draw_circle(bp, 14.0, Color("#2c2520"))
+		draw_circle(bp, 9.0 * flick, braz_col)
+		draw_circle(bp, 4.5 * flick, Color("#fef08a"))
+
+	# Explosive Barrels / Magma Crystals
+	for b in barrels:
+		if not bool(b["alive"]):
+			continue
+		var bpos: Vector2 = b["pos"]
+		var is_magma := String(b["type"]) == "magma_crystal"
+		draw_circle(bpos + Vector2(0.0, 6.0), 18.0, Color(0.0, 0.0, 0.0, 0.38))
+		draw_circle(bpos, 16.0, Color("#ff491c") if is_magma else Color("#7c3f1d"))
+		draw_arc(bpos, 16.0, 0.0, TAU, 16, Color("#fde047") if is_magma else Color("#f97316"), 2.4, true)
+
+	# Discoverable Caches
+	for c in caches:
+		if bool(c["opened"]):
+			continue
+		var cpos: Vector2 = c["pos"]
+		var ct := String(c["type"])
+		var cc := Color("#fbbf24") if ct == "gold_chest" else (Color("#4ade80") if ct == "lembas_cache" else Color("#7dd3fc"))
+		draw_circle(cpos, 24.0 + sin(_time * 4.0) * 3.0, Color(cc.r, cc.g, cc.b, 0.22))
+		draw_rect(Rect2(cpos - Vector2(15.0, 11.0), Vector2(30.0, 22.0)), cc.darkened(0.35))
+		draw_rect(Rect2(cpos - Vector2(15.0, 11.0), Vector2(30.0, 22.0)), cc, false, 2.5)
+
+	# Pickups (Gold & Mithril)
+	for pk in pickups:
+		var ppos: Vector2 = pk["pos"]
+		var is_m := String(pk["kind"]) == "mithril"
+		var pc := Color("#7dd3fc") if is_m else Color("#fbbf24")
+		draw_circle(ppos, 9.0 if is_m else 7.0, pc)
+		draw_circle(ppos, 4.0, Color.WHITE)
+
+	# Room Pedestal (Valar Boon Orb / Hobbit Campfire / Merry & Pippin Cart)
+	if not room_pedestal.is_empty():
+		var rp: Vector2 = room_pedestal["pos"]
+		var rc: Color = room_pedestal.get("color", Color("#fbbf24"))
+		var rkind := String(room_pedestal["kind"])
+		var pulse := 1.0 + sin(_time * 3.8) * 0.1
+		draw_circle(rp, 54.0 * pulse, Color(rc.r, rc.g, rc.b, 0.22))
+		draw_arc(rp, 48.0 * pulse, 0.0, TAU, 32, rc, 3.0, true)
+		if rkind == "boon":
+			draw_circle(rp + Vector2(0.0, -8.0 + sin(_time * 4.0) * 6.0), 18.0, rc)
+			draw_circle(rp + Vector2(0.0, -8.0 + sin(_time * 4.0) * 6.0), 9.0, Color.WHITE)
+		elif rkind == "hobbit":
+			draw_circle(rp + Vector2(0.0, 10.0), 18.0, Color("#3b6e52"))
+			draw_circle(rp + Vector2(0.0, -10.0), 11.0, Color("#f2c8a2"))
+			draw_circle(rp + Vector2(34.0, 18.0), 10.0 * pulse, Color("#ff7024")) # Campfire!
+		elif rkind == "shop":
+			draw_rect(Rect2(rp - Vector2(44.0, 22.0), Vector2(88.0, 44.0)), Color("#6b4628"))
+			draw_rect(Rect2(rp - Vector2(44.0, 22.0), Vector2(88.0, 44.0)), Color("#fbbf24"), false, 3.0)
+			draw_circle(rp + Vector2(-30.0, 24.0), 10.0, Color("#3a2416"))
+			draw_circle(rp + Vector2(30.0, 24.0), 10.0, Color("#3a2416"))
+
+	# Glowing Exit Doors
+	for d in doors:
+		var dp: Vector2 = d["pos"]
+		var dc: Color = d.get("color", Color("#fbbf24"))
+		var pulse := 1.0 + sin(_time * 4.5) * 0.08
+		draw_rect(Rect2(dp - Vector2(56.0, 28.0), Vector2(112.0, 56.0)), Color(dc.r, dc.g, dc.b, 0.25))
+		draw_rect(Rect2(dp - Vector2(56.0, 28.0), Vector2(112.0, 56.0)), dc, false, 3.5)
+		draw_circle(dp, 22.0 * pulse, Color(dc.r, dc.g, dc.b, 0.55))
+		draw_circle(dp, 10.0, Color.WHITE)

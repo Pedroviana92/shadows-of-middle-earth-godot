@@ -1,10 +1,12 @@
 extends Node2D
 ## Root Game Coordinator for Shadows of Middle-earth (Godot 4.7 Edition).
-## Manages Title Screen (3 Chronicles) <-> Rivendell Courtyard Hub <-> Dungeon Runs.
+## Manages Title Screen (3 Chronicles) <-> Rivendell Courtyard Hub <-> 4-Act Dungeon Runs.
 
 var title_screen: CanvasLayer
 var hub_scene: Node2D
 var hub_ui: CanvasLayer
+var run_scene: Node2D
+var run_ui: CanvasLayer
 
 
 func _ready() -> void:
@@ -17,7 +19,13 @@ func _ready() -> void:
 	hub_ui.visible = false
 	add_child(hub_ui)
 
+	run_ui = load("res://src/ui/RunInterface.gd").new()
+	run_ui.visible = false
+	add_child(run_ui)
+
 	GameEvents.station_requested.connect(_on_station_requested)
+	GameEvents.embark_requested.connect(_enter_dungeon_run)
+	GameEvents.return_to_hub_requested.connect(_enter_rivendell_hub)
 	GameEvents.return_to_title_requested.connect(_show_title_screen)
 	GameEvents.modal_closed.connect(func():
 		if title_screen.visible:
@@ -28,11 +36,11 @@ func _ready() -> void:
 
 
 func _show_title_screen() -> void:
-	if hub_scene != null:
-		hub_scene.queue_free()
-		hub_scene = null
+	_clear_world_scenes()
 	hub_ui.visible = false
 	hub_ui.hub_ref = null
+	run_ui.visible = false
+	run_ui.run_ref = null
 	title_screen.visible = true
 	title_screen.refresh()
 	AudioManager.set_theme("hub")
@@ -54,8 +62,10 @@ func _on_slot_selected(slot_id: int, is_new: bool) -> void:
 
 func _enter_rivendell_hub() -> void:
 	title_screen.visible = false
-	if hub_scene != null:
-		hub_scene.queue_free()
+	_clear_world_scenes()
+	run_ui.visible = false
+	run_ui.run_ref = null
+
 	hub_scene = load("res://src/world/RivendellHub.gd").new()
 	add_child(hub_scene)
 
@@ -67,6 +77,30 @@ func _enter_rivendell_hub() -> void:
 
 	if not SaveManager.current_save.get("onboarding", {}).get("intro_seen", false):
 		hub_ui.open_prologue_modal()
+
+
+func _enter_dungeon_run() -> void:
+	title_screen.visible = false
+	hub_ui.visible = false
+	hub_ui.hub_ref = null
+	_clear_world_scenes()
+
+	run_scene = load("res://src/world/DungeonRun.gd").new()
+	add_child(run_scene)
+
+	run_ui.run_ref = run_scene
+	run_ui.visible = true
+	run_ui.hud_root.visible = true
+	AudioManager.play_sfx("door_open", 0.04, -4.0)
+
+
+func _clear_world_scenes() -> void:
+	if hub_scene != null:
+		hub_scene.queue_free()
+		hub_scene = null
+	if run_scene != null:
+		run_scene.queue_free()
+		run_scene = null
 
 
 func _on_station_requested(station_id: String) -> void:

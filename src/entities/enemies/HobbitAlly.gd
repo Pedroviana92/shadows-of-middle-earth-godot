@@ -1,0 +1,134 @@
+extends CharacterBody2D
+## Protected Hobbit Ally (Frodo Baggins or Samwise Gamgee) for the Amon Hen Corrupted Boromir boss fight!
+## Evades nearby hunters and fights back with low-power Sting / Cast-Iron Pan strikes so the player
+## must actively peel Boromir and Orc/Uruk raiders to keep both Hobbits alive.
+
+signal ally_fell(ally_id: String, ally_name: String)
+
+var ally_id: String = "frodo"
+var display_name: String = "Frodo Baggins"
+var max_hp: float = 210.0
+var hp: float = 210.0
+var alive: bool = true
+var cloak_color: Color = Color("#3b6e52")
+var accent_color: Color = Color("#67e8f9")
+var anim_phase: float = 0.0
+var hit_flash: float = 0.0
+var attack_cd: float = 0.0
+var shout_timer: float = 0.0
+var enemies_provider: Callable
+var vfx_layer: Node2D = null
+var arena_half: Vector2 = Vector2(760.0, 460.0)
+
+
+func setup_hobbit(id: String, start_pos: Vector2) -> void:
+	ally_id = id
+	global_position = start_pos
+	if id == "frodo":
+		display_name = "Frodo"
+		max_hp = 200.0
+		cloak_color = Color("#2f6f5e")
+		accent_color = Color("#7dd3fc") # Sting's blue gleam
+	else:
+		display_name = "Sam"
+		max_hp = 235.0
+		cloak_color = Color("#6b5a3e")
+		accent_color = Color("#fbbf24") # Cast-Iron Pan gleam
+	hp = max_hp
+	alive = true
+
+	var col := CollisionShape2D.new()
+	var shape := CircleShape2D.new()
+	shape.radius = 15.0
+	col.shape = shape
+	add_child(col)
+	collision_layer = 8
+	collision_mask = 1
+
+
+func _physics_process(delta: float) -> void:
+	if not alive:
+		return
+	if hit_flash > 0.0:
+		hit_flash = maxf(0.0, hit_flash - delta * 6.0)
+	if attack_cd > 0.0:
+		attack_cd -= delta
+	if shout_timer > 0.0:
+		shout_timer -= delta
+
+	var enemies: Array = enemies_provider.call() if enemies_provider.is_valid() else []
+	var nearest: Node2D = null
+	var nearest_d := 99999.0
+	for e in enemies:
+		if is_instance_valid(e) and e.get("alive"):
+			var d := global_position.distance_to(e.global_position)
+			if d < nearest_d:
+				nearest_d = d
+				nearest = e
+
+	if nearest != null:
+		var away: Vector2 = (global_position - nearest.global_position).normalized()
+		if nearest_d < 210.0:
+			# Kite away from attackers while staying inside the glade
+			var center_pull := (-global_position).normalized() * 0.35
+			velocity = (away + center_pull).normalized() * 142.0
+		else:
+			velocity = Vector2(-away.y, away.x) * 48.0
+		move_and_slide()
+		global_position.x = clampf(global_position.x, -arena_half.x + 80.0, arena_half.x - 80.0)
+		global_position.y = clampf(global_position.y, -arena_half.y + 80.0, arena_half.y - 80.0)
+		anim_phase += delta * 7.5
+
+		# Low-power self-defense counter with Sting or Frying Pan!
+		if nearest_d <= 78.0 and attack_cd <= 0.0:
+			attack_cd = 1.15
+			var counter_dmg: float = 9.0 if ally_id == "frodo" else 8.0
+			if nearest.has_method("take_hit"):
+				nearest.take_hit(counter_dmg, false, accent_color, "hobbit_counter", 0.0)
+			if vfx_layer != null:
+				var dir := (nearest.global_position - global_position).angle()
+				vfx_layer.spawn_slash_arc(global_position, dir, 48.0, 1.3, accent_color)
+	else:
+		velocity = Vector2.ZERO
+	queue_redraw()
+
+
+func take_damage(raw_dmg: float, _src_pos: Vector2 = Vector2.ZERO, _attacker: Node = null) -> void:
+	if not alive:
+		return
+	var dmg := maxf(1.0, raw_dmg * 0.72)
+	hp = maxf(0.0, hp - dmg)
+	hit_flash = 1.0
+	if shout_timer <= 0.0:
+		shout_timer = 3.5
+		GameEvents.toast_requested.emit("⚠ %s is under attack! Peel the foes away!" % display_name, Color("#f87171"))
+	if vfx_layer != null:
+		vfx_layer.spawn_damage_number(global_position + Vector2(0.0, -28.0), int(round(dmg)), false, Color("#fca5a5"))
+	if hp <= 0.0:
+		alive = false
+		ally_fell.emit(ally_id, display_name)
+
+
+func _draw() -> void:
+	if not alive:
+		return
+	var bob := absf(sin(anim_phase)) * 2.5
+	draw_circle(Vector2(0.0, 10.0), 16.0, Color(0.0, 0.0, 0.0, 0.36))
+	draw_arc(Vector2(0.0, 6.0), 21.0, 0.0, TAU, 24, Color(accent_color.r, accent_color.g, accent_color.b, 0.55), 2.0, true)
+
+	var col := Color.WHITE if hit_flash > 0.25 else cloak_color
+	# Hobbit cloak & body
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(0.0, -14.0 - bob), Vector2(14.0, 10.0), Vector2(-14.0, 10.0)
+	]), col)
+	# Head & curly hair
+	draw_circle(Vector2(0.0, -14.0 - bob), 8.5, Color("#f2c8a2"))
+	draw_circle(Vector2(0.0, -18.0 - bob), 7.5, Color("#3a2416") if ally_id == "frodo" else Color("#8f6234"))
+	# Sting / Frying Pan gleam
+	draw_line(Vector2(10.0, -2.0 - bob), Vector2(22.0, -12.0 - bob), accent_color, 3.0, true)
+
+	# Overhead Ally HP Bar
+	var bw := 42.0
+	var by := -36.0 - bob
+	draw_rect(Rect2(-bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 7.0), Color(0.04, 0.06, 0.08, 0.88))
+	draw_rect(Rect2(-bw * 0.5, by, bw * clampf(hp / maxf(1.0, max_hp), 0.0, 1.0), 5.0), Color("#4ade80") if hp > max_hp * 0.35 else Color("#ef4444"))

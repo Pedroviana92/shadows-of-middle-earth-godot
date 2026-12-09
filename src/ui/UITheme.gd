@@ -1,6 +1,13 @@
 class_name UITheme
 ## Shared Tolkien Dark-Gold UI StyleBox Builders for Shadows of Middle-earth (Godot 4.7).
 
+const COL_GOLD := Color("#c9a14a")
+const COL_GOLD_BRIGHT := Color("#fde047")
+const COL_TEXT := Color("#e2e8f0")
+const COL_MUTED := Color("#94a3b8")
+const COL_MITHRIL := Color("#7dd3fc")
+
+
 static func make_panel(bg: Color = Color(0.06, 0.075, 0.125, 0.94), border: Color = Color("#c9a14a", 0.65), radius: int = 8, pad: int = 12) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -12,6 +19,27 @@ static func make_panel(bg: Color = Color(0.06, 0.075, 0.125, 0.94), border: Colo
 	sb.content_margin_top = pad
 	sb.content_margin_bottom = pad
 	return sb
+
+
+static func make_panel_style(bg: Color, border: Color, border_w: int = 2, radius: int = 8, pad: int = 10) -> StyleBoxFlat:
+	var sb := make_panel(bg, border, radius, pad)
+	sb.set_border_width_all(border_w)
+	return sb
+
+
+static func make_label(text_str: String, font_sz: int = 14, color: Color = COL_TEXT) -> Label:
+	var lbl := Label.new()
+	lbl.text = text_str
+	lbl.add_theme_font_size_override("font_size", font_sz)
+	lbl.add_theme_color_override("font_color", color)
+	return lbl
+
+
+static func make_button(text_str: String, primary: bool = false, border_col: Color = Color("#c9a14a", 0.65)) -> Button:
+	var btn := Button.new()
+	btn.text = text_str
+	style_button(btn, primary, border_col)
+	return btn
 
 
 static func style_button(btn: Button, primary: bool = false, border_col: Color = Color("#c9a14a", 0.65)) -> void:

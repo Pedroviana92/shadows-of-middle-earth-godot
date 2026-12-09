@@ -1,0 +1,455 @@
+extends CharacterBody2D
+## Animated Enemy & Elite Mini-Boss Unit supporting all 17 Tolkien enemy types + 5 Mini-Bosses.
+## Features articulated animated body silhouettes, telegraph indicators, Armor & HP bars,
+## Burn/Chill/Stun statuses, knockback wall-slams, and Mordor bullet-hell patterns.
+
+signal died(unit: Node2D, gold_drop: int, mithril_drop: int, is_miniboss: bool)
+signal damaged_event(unit: Node2D, amount: int, is_crit: bool, color: Color)
+
+var enemy_id: String = "orc"
+var display_name: String = "Moria Orc Raider"
+var subtitle: String = ""
+var is_miniboss: bool = false
+var visual_kind: String = "orc"
+
+var max_hp: float = 94.0
+var hp: float = 94.0
+var max_armor: float = 0.0
+var armor: float = 0.0
+var move_speed: float = 168.0
+var base_damage: float = 17.0
+var unit_radius: float = 20.0
+var attack_range: float = 140.0
+var pref_dist: float = 0.0
+var windup_time: float = 0.34
+var attack_cd_base: float = 1.0
+var proj_speed: float = 420.0
+var attacks: Array = ["melee"]
+var gold_drop: int = 4
+var mithril_drop: int = 0
+var body_color: Color = Color("#4e5d3e")
+var accent_color: Color = Color("#8a3a2b")
+
+var hero_ref: Node2D = null
+var allies_ref: Array = []
+var projectile_mgr: Node2D = null
+var vfx_layer: Node2D = null
+var hunt_allies: bool = false
+var aggro_hero_timer: float = 0.0
+
+var alive: bool = true
+var state: String = "chase" # chase, windup, recover
+var state_timer: float = 0.0
+var attack_cd: float = 0.6
+var current_attack: String = "melee"
+var aim_dir: Vector2 = Vector2.RIGHT
+var telegraph_pos: Vector2 = Vector2.ZERO
+var telegraph_radius: float = 68.0
+
+var kb_vel: Vector2 = Vector2.ZERO
+var hit_flash: float = 0.0
+var anim_phase: float = 0.0
+var facing_x: float = 1.0
+var chill_timer: float = 0.0
+var stun_timer: float = 0.0
+var burn_timer: float = 0.0
+var burn_dps: float = 0.0
+var burn_tick_accum: float = 0.0
+var spiral_angle: float = 0.0
+
+
+func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false) -> void:
+	is_miniboss = mini
+	enemy_id = String(def.get("id", "orc"))
+	visual_kind = String(def.get("visual", enemy_id))
+	display_name = String(def.get("name", "Orc"))
+	subtitle = String(def.get("subtitle", ""))
+	max_hp = float(def.get("hp", 90)) * act_scale
+	hp = max_hp
+	max_armor = float(def.get("armor", 0)) * act_scale
+	armor = max_armor
+	move_speed = float(def.get("speed", 160.0))
+	base_damage = float(def.get("damage", 18)) * (0.92 + act_scale * 0.08)
+	unit_radius = float(def.get("radius", 20.0))
+	attack_range = float(def.get("range", 160.0))
+	pref_dist = float(def.get("pref_dist", 0.0))
+	windup_time = float(def.get("windup", 0.36))
+	attack_cd_base = float(def.get("cd", 1.15))
+	proj_speed = float(def.get("proj_speed", 420.0))
+	attacks = (def.get("attacks", ["melee"]) as Array).duplicate()
+	gold_drop = int(def.get("gold", 4))
+	mithril_drop = int(def.get("mithril", 0))
+	body_color = def.get("color", Color("#4e5d3e"))
+	accent_color = def.get("accent", Color("#8a3a2b"))
+	attack_cd = randf_range(0.35, 0.95)
+	anim_phase = randf() * TAU
+
+	var col := CollisionShape2D.new()
+	var shape := CircleShape2D.new()
+	shape.radius = unit_radius * 0.85
+	col.shape = shape
+	add_child(col)
+	collision_layer = 4
+	collision_mask = 1
+
+
+func _physics_process(delta: float) -> void:
+	if not alive:
+		return
+
+	if hit_flash > 0.0:
+		hit_flash = maxf(0.0, hit_flash - delta * 6.0)
+	if aggro_hero_timer > 0.0:
+		aggro_hero_timer -= delta
+	if chill_timer > 0.0:
+		chill_timer -= delta
+	if burn_timer > 0.0:
+		burn_timer -= delta
+		burn_tick_accum += delta
+		if burn_tick_accum >= 0.45:
+			burn_tick_accum -= 0.45
+			take_hit(burn_dps * 0.45, false, Color("#ff7024"), "burn", 0.0)
+			if not alive:
+				return
+
+	# Knockback physics & wall-slam check
+	if kb_vel.length() > 14.0:
+		velocity = kb_vel
+		var hit_wall := move_and_slide()
+		kb_vel = kb_vel.move_toward(Vector2.ZERO, 1550.0 * delta)
+		if hit_wall and kb_vel.length() > 210.0:
+			kb_vel = Vector2.ZERO
+			stun_timer = maxf(stun_timer, 0.45)
+			take_hit(42.0, true, Color("#fde047"), "wall_slam", 0.0)
+			if not alive:
+				return
+		queue_redraw()
+		return
+
+	if stun_timer > 0.0:
+		stun_timer -= delta
+		velocity = Vector2.ZERO
+		queue_redraw()
+		return
+
+	var target := _pick_target()
+	if target == null:
+		velocity = Vector2.ZERO
+		queue_redraw()
+		return
+
+	var to_t: Vector2 = target.global_position - global_position
+	var dist: float = to_t.length()
+	var dir_to_t: Vector2 = to_t / maxf(dist, 0.001)
+	if absf(dir_to_t.x) > 0.12:
+		facing_x = 1.0 if dir_to_t.x >= 0.0 else -1.0
+
+	var chill_mult: float = 0.64 if chill_timer > 0.0 else 1.0
+	if attack_cd > 0.0:
+		attack_cd -= delta * chill_mult
+
+	match state:
+		"chase":
+			var desired_vel := Vector2.ZERO
+			if pref_dist > 0.0:
+				if dist > pref_dist + 40.0:
+					desired_vel = dir_to_t * move_speed * chill_mult
+				elif dist < pref_dist - 75.0:
+					desired_vel = -dir_to_t * move_speed * 0.72 * chill_mult
+				else:
+					desired_vel = Vector2(-dir_to_t.y, dir_to_t.x) * move_speed * 0.42 * chill_mult
+			else:
+				if dist > unit_radius + 26.0:
+					desired_vel = dir_to_t * move_speed * chill_mult
+
+			velocity = desired_vel
+			move_and_slide()
+			if velocity.length() > 15.0:
+				anim_phase += delta * (8.5 if move_speed > 195.0 else 6.6) * chill_mult
+
+			if attack_cd <= 0.0 and dist <= attack_range:
+				_begin_attack(target, dir_to_t)
+
+		"windup":
+			velocity = Vector2.ZERO
+			state_timer -= delta * chill_mult
+			if state_timer <= 0.0:
+				_execute_attack(target)
+				state = "recover"
+				state_timer = 0.28
+
+		"recover":
+			velocity = velocity.move_toward(Vector2.ZERO, 950.0 * delta)
+			move_and_slide()
+			state_timer -= delta
+			if state_timer <= 0.0:
+				state = "chase"
+
+	queue_redraw()
+
+
+func _pick_target() -> Node2D:
+	if hunt_allies and aggro_hero_timer <= 0.0:
+		var best_ally: Node2D = null
+		var best_d := 99999.0
+		for a in allies_ref:
+			if is_instance_valid(a) and a.get("alive"):
+				var d := global_position.distance_to(a.global_position)
+				if d < best_d:
+					best_d = d
+					best_ally = a
+		if best_ally != null:
+			return best_ally
+	if is_instance_valid(hero_ref) and hero_ref.get("hp") > 0:
+		return hero_ref
+	return null
+
+
+func _begin_attack(target: Node2D, dir: Vector2) -> void:
+	current_attack = String(attacks[randi() % attacks.size()])
+	aim_dir = dir
+	telegraph_pos = target.global_position
+	telegraph_radius = 78.0 if current_attack in ["ground_aoe", "bomber", "leap_aoe"] else (126.0 if current_attack == "shockwave_ring" else 68.0)
+	state = "windup"
+	state_timer = windup_time * (0.9 if is_miniboss else 1.0)
+	attack_cd = attack_cd_base * randf_range(0.88, 1.16)
+
+
+func _execute_attack(target: Node2D) -> void:
+	if not is_instance_valid(target):
+		return
+	var dmg := base_damage
+	match current_attack:
+		"melee", "lunge", "line_thrust":
+			velocity = aim_dir * (460.0 if current_attack != "melee" else 280.0)
+			if global_position.distance_to(target.global_position) <= (118.0 if current_attack == "line_thrust" else 88.0) + unit_radius:
+				_damage_target(target, dmg)
+			if vfx_layer != null:
+				vfx_layer.spawn_slash_arc(global_position + aim_dir * 24.0, aim_dir.angle(), 78.0, 1.4, accent_color)
+		"cleave_aoe", "shockwave_ring":
+			var rad := 132.0 if current_attack == "shockwave_ring" else 96.0
+			if global_position.distance_to(target.global_position) <= rad + unit_radius:
+				_damage_target(target, dmg * 1.12)
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(global_position, rad, accent_color, 5.0, 0.36)
+		"charge", "leap_aoe", "blink_slash":
+			if current_attack == "blink_slash":
+				global_position = target.global_position - aim_dir * 52.0
+			else:
+				velocity = aim_dir * 620.0
+			if global_position.distance_to(target.global_position) <= 95.0 + unit_radius:
+				_damage_target(target, dmg * 1.1)
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(global_position, 86.0, accent_color, 4.0, 0.3)
+		"bomber":
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(global_position, 118.0, Color("#ff6a1a"), 6.0, 0.45)
+			AudioManager.play_sfx("barrel_boom", 0.08, -7.0)
+			if global_position.distance_to(target.global_position) <= 122.0:
+				_damage_target(target, dmg * 1.35)
+			# Torch runner burns itself heavily on detonation
+			take_hit(max_hp * 0.65, false, Color("#ff7722"), "self", 0.0)
+		"ground_aoe":
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(telegraph_pos, telegraph_radius, accent_color, 5.0, 0.42)
+			if target.global_position.distance_to(telegraph_pos) <= telegraph_radius + 14.0:
+				_damage_target(target, dmg * 1.08)
+		"ranged_lead":
+			_fire_enemy_proj(aim_dir, proj_speed, dmg, "enemy_arrow" if enemy_id in ["goblin_archer", "uruk_crossbow"] else "enemy_orb", 7.0, false)
+		"ranged_fan":
+			var count := 3 if not is_miniboss else 5
+			var spread := 0.56
+			for i in range(count):
+				var frac := float(i) / float(maxi(1, count - 1)) - 0.5
+				_fire_enemy_proj(aim_dir.rotated(frac * spread), proj_speed, dmg * 0.85, "enemy_orb", 7.0, false)
+		"homing_wisp":
+			_fire_enemy_proj(aim_dir, proj_speed * 0.85, dmg * 0.9, "enemy_orb", 8.5, true)
+		"nova_burst":
+			var count := 8 if not is_miniboss else 12
+			for i in range(count):
+				var ang := TAU * float(i) / float(count)
+				_fire_enemy_proj(Vector2.from_angle(ang), proj_speed * 0.88, dmg * 0.82, "enemy_orb", 7.0, false)
+		"shadow_spiral":
+			spiral_angle += 0.55
+			for i in range(6):
+				var ang := spiral_angle + TAU * float(i) / 6.0
+				_fire_enemy_proj(Vector2.from_angle(ang), proj_speed * 0.92, dmg * 0.85, "enemy_orb", 7.5, false)
+		"mordor_barrage":
+			for i in range(5):
+				var frac := (float(i) - 2.0) * 0.14
+				_fire_enemy_proj(aim_dir.rotated(frac), proj_speed, dmg * 0.85, "enemy_orb", 7.0, false)
+		"volcanic_cascade":
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(telegraph_pos, 84.0, Color("#ff491c"), 5.0, 0.42)
+			if target.global_position.distance_to(telegraph_pos) <= 88.0:
+				_damage_target(target, dmg * 1.1)
+			for i in range(6):
+				var ang := TAU * float(i) / 6.0
+				_fire_enemy_proj(Vector2.from_angle(ang), 340.0, dmg * 0.78, "enemy_orb", 7.5, false)
+
+
+func _fire_enemy_proj(dir: Vector2, spd: float, dmg: float, kind: String, rad: float, homing: bool) -> void:
+	if projectile_mgr == null:
+		return
+	projectile_mgr.spawn_projectile({
+		"pos": global_position + dir * (unit_radius + 6.0),
+		"vel": dir.normalized() * spd,
+		"damage": dmg,
+		"radius": rad,
+		"color": accent_color,
+		"accent": Color("#fef08a"),
+		"kind": kind,
+		"from_enemy": true,
+		"homing": homing,
+		"life": 2.4,
+	})
+
+
+func _damage_target(target: Node2D, dmg: float) -> void:
+	if target.has_method("take_damage"):
+		target.take_damage(dmg, global_position, self)
+
+
+func take_hit(raw_dmg: float, is_crit: bool, color: Color, source: String, dir_x: float = 0.0) -> void:
+	if not alive:
+		return
+	if source != "burn" and source != "self":
+		aggro_hero_timer = 5.5 # Hero striking a hunter peels it off Frodo & Sam!
+	var final_dmg := maxf(1.0, raw_dmg)
+	var armor_shred := 0.0
+	if is_instance_valid(hero_ref) and hero_ref.get("mods") is Dictionary:
+		armor_shred = float(hero_ref.mods.get("armor_shred", 0.0))
+
+	if armor > 0.0:
+		var a_dmg := final_dmg * (1.0 + armor_shred)
+		armor = maxf(0.0, armor - a_dmg)
+		hp -= final_dmg * 0.35
+	else:
+		hp -= final_dmg
+
+	hit_flash = 1.0
+	if absf(dir_x) > 0.01 and not is_miniboss:
+		kb_vel += Vector2(dir_x, randf_range(-0.25, 0.25)).normalized() * 210.0
+
+	if vfx_layer != null:
+		vfx_layer.spawn_damage_number(global_position + Vector2(randf_range(-16.0, 16.0), -unit_radius - 12.0), int(round(final_dmg)), is_crit, color)
+	damaged_event.emit(self, int(round(final_dmg)), is_crit, color)
+
+	if hp <= 0.0:
+		alive = false
+		if vfx_layer != null:
+			vfx_layer.spawn_ring(global_position, unit_radius * 2.2, accent_color, 4.0, 0.32)
+		died.emit(self, gold_drop, mithril_drop, is_miniboss)
+		queue_free()
+
+
+func apply_burn(dps: float, duration: float = 3.2) -> void:
+	burn_dps = maxf(burn_dps, dps)
+	burn_timer = maxf(burn_timer, duration)
+
+
+func apply_chill(duration: float = 2.4) -> void:
+	chill_timer = maxf(chill_timer, duration)
+
+
+func apply_stun(duration: float = 0.65) -> void:
+	if is_miniboss:
+		duration *= 0.5
+	stun_timer = maxf(stun_timer, duration)
+
+
+func apply_knockback(impulse: Vector2) -> void:
+	var resist: float = 0.32 if is_miniboss else (0.45 if unit_radius >= 34.0 else 1.0)
+	kb_vel += impulse * resist
+
+
+func _draw() -> void:
+	var stride := sin(anim_phase)
+	var bob := absf(stride) * 3.5
+	var r := unit_radius
+
+	# Windup telegraph warning!
+	if state == "windup":
+		var frac := 1.0 - clampf(state_timer / maxf(0.05, windup_time), 0.0, 1.0)
+		if current_attack in ["ground_aoe", "volcanic_cascade"]:
+			var local_tp := telegraph_pos - global_position
+			draw_circle(local_tp, telegraph_radius * frac, Color(accent_color.r, accent_color.g, accent_color.b, 0.24))
+			draw_arc(local_tp, telegraph_radius, 0.0, TAU, 32, Color("#ff491c", 0.92), 2.5, true)
+		elif current_attack in ["cleave_aoe", "shockwave_ring", "bomber"]:
+			draw_circle(Vector2.ZERO, telegraph_radius * frac, Color(1.0, 0.25, 0.15, 0.22))
+			draw_arc(Vector2.ZERO, telegraph_radius, 0.0, TAU, 32, Color("#ff5c33", 0.9), 2.4, true)
+		else:
+			draw_line(Vector2.ZERO, aim_dir * (r + 58.0), Color(1.0, 0.35, 0.2, 0.45 + frac * 0.45), 3.0, true)
+
+	# Ground shadow
+	draw_circle(Vector2(0.0, r * 0.55), r * 0.9, Color(0.0, 0.0, 0.0, 0.42))
+
+	# Status auras
+	if chill_timer > 0.0:
+		draw_arc(Vector2.ZERO, r + 5.0, 0.0, TAU, 24, Color("#67e8f9", 0.78), 2.5, true)
+	if burn_timer > 0.0:
+		draw_arc(Vector2.ZERO, r + 3.0, 0.0, TAU, 20, Color("#ff7024", 0.8), 2.5, true)
+	if is_miniboss:
+		draw_arc(Vector2(0.0, 4.0), r + 9.0, 0.0, TAU, 32, Color("#fbbf24", 0.7), 2.6, true)
+
+	var col := Color.WHITE if hit_flash > 0.25 else body_color
+	var acc := Color.WHITE if hit_flash > 0.25 else accent_color
+
+	# Animated legs
+	var leg_l := Vector2(-r * 0.32, r * 0.45 + stride * 4.5)
+	var leg_r := Vector2(r * 0.32, r * 0.45 - stride * 4.5)
+	draw_line(Vector2(-r * 0.24, 0.0), leg_l, col.darkened(0.35), maxf(4.0, r * 0.24), true)
+	draw_line(Vector2(r * 0.24, 0.0), leg_r, col.darkened(0.35), maxf(4.0, r * 0.24), true)
+
+	# Sculpted silhouette per enemy family
+	if visual_kind == "warg":
+		# Four-legged Fell Warg beast
+		draw_circle(Vector2(-r * 0.3, -bob), r * 0.62, col)
+		draw_circle(Vector2(r * 0.45 * facing_x, -r * 0.2 - bob), r * 0.54, col.lightened(0.08))
+		draw_circle(Vector2(r * 0.62 * facing_x, -r * 0.32 - bob), 3.4, Color("#ef4444"))
+	elif visual_kind in ["barrow_wight", "morgul_stalker"]:
+		# Floating spectral hooded wraith
+		var robe := PackedVector2Array([
+			Vector2(0.0, -r * 1.15 - bob),
+			Vector2(r * 0.85, r * 0.6 - bob * 0.4),
+			Vector2(0.0, r * 0.35 - bob * 0.4),
+			Vector2(-r * 0.85, r * 0.6 - bob * 0.4),
+		])
+		draw_colored_polygon(robe, col)
+		draw_circle(Vector2(facing_x * 4.0, -r * 0.68 - bob), 3.6, acc)
+		draw_circle(Vector2(facing_x * -4.0, -r * 0.68 - bob), 3.6, acc)
+	elif visual_kind == "crebain_swarm":
+		# Winged dark crow flock
+		var flap := sin(anim_phase * 2.2) * 10.0
+		draw_polyline(PackedVector2Array([Vector2(-r, -bob + flap), Vector2(0.0, -bob - 6.0), Vector2(r, -bob + flap)]), col, 5.0, true)
+		draw_circle(Vector2(0.0, -bob), r * 0.45, acc)
+	else:
+		# Armored Orc / Uruk-hai / Troll / Sorcerer torso + pauldrons + helmet + weapon
+		draw_circle(Vector2(0.0, -bob), r * 0.84, col)
+		draw_circle(Vector2(-r * 0.65, -r * 0.18 - bob), r * 0.34, acc.darkened(0.2))
+		draw_circle(Vector2(r * 0.65, -r * 0.18 - bob), r * 0.34, acc.darkened(0.2))
+		# Head & Glowing Eyes
+		draw_circle(Vector2(0.0, -r * 0.72 - bob), r * 0.48, col.lightened(0.12))
+		draw_circle(Vector2(facing_x * r * 0.16, -r * 0.75 - bob), 2.8, Color("#fde047") if is_miniboss else Color("#ff5c33"))
+		# Weapon gleam in hand
+		var wep_base := Vector2(facing_x * r * 0.65, -bob)
+		var wep_tip := wep_base + aim_dir * (r * 1.15)
+		draw_line(wep_base, wep_tip, acc, 4.2 if r >= 26.0 else 3.0, true)
+
+	# Crowned Mini-Boss crest
+	if is_miniboss:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-12.0, -r * 1.18 - bob), Vector2(-7.0, -r * 1.52 - bob),
+			Vector2(0.0, -r * 1.28 - bob), Vector2(7.0, -r * 1.52 - bob),
+			Vector2(12.0, -r * 1.18 - bob),
+		]), Color("#fbbf24"))
+
+	# Floating Armor & HP Bars
+	var bw := maxf(38.0, r * 2.0)
+	var by := -r - 22.0 - bob
+	draw_rect(Rect2(-bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 8.0), Color(0.05, 0.06, 0.08, 0.85))
+	var hp_frac := clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
+	draw_rect(Rect2(-bw * 0.5, by, bw * hp_frac, 6.0), Color("#f59e0b") if is_miniboss else Color("#ef4444"))
+	if max_armor > 0.0 and armor > 0.0:
+		var a_frac := clampf(armor / maxf(1.0, max_armor), 0.0, 1.0)
+		draw_rect(Rect2(-bw * 0.5, by - 5.0, bw * a_frac, 3.5), Color("#fbbf24"))
