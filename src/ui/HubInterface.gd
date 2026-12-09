@@ -193,8 +193,8 @@ func _build_modal_shell() -> void:
 	modal_backdrop.add_child(center)
 
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(960, 560)
-	frame.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.075, 0.13, 0.98), Color("#d4af37"), 12, 22))
+	frame.custom_minimum_size = Vector2(980, 610)
+	frame.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.075, 0.13, 0.98), Color("#d4af37"), 12, 18))
 	center.add_child(frame)
 
 	modal_scroll = ScrollContainer.new()
@@ -410,9 +410,41 @@ func open_heroes_modal() -> void:
 	for h in DataRegistry.HEROES:
 		var is_u: bool = h["id"] in unlocked
 		var is_sel: bool = String(h["id"]) == String(save["selected_hero_id"])
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(210, 114)
+		card.add_theme_stylebox_override("panel", UITheme.make_panel(
+			Color(0.09, 0.11, 0.17, 0.96) if is_sel else Color(0.06, 0.075, 0.12, 0.92),
+			Color("#fde047") if is_sel else (h["color"] if is_u else Color("#7f1d1d", 0.7)),
+			8, 8
+		))
+		grid.add_child(card)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+
+		var top_r := HBoxContainer.new()
+		top_r.add_theme_constant_override("separation", 8)
+		cv.add_child(top_r)
+
+		var p_img := TextureRect.new()
+		p_img.custom_minimum_size = Vector2(54, 54)
+		p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if ResourceLoader.exists(String(h["sprite"])):
+			p_img.texture = load(String(h["sprite"]))
+		if not is_u:
+			p_img.modulate = Color(0.25, 0.25, 0.3, 0.8)
+		top_r.add_child(p_img)
+
+		var h_lbl := Label.new()
+		h_lbl.text = "%s%s\n%s\nHP %d • SPD %d" % [h["name"], " [*]" if is_sel else "", h["title"].split("•")[0].strip_edges(), int(h["max_hp"]), int(h["move_speed"])]
+		h_lbl.add_theme_font_size_override("font_size", 11.5)
+		h_lbl.add_theme_color_override("font_color", Color("#fef08a") if is_sel else (Color("#e2e8f0") if is_u else Color("#94a3b8")))
+		top_r.add_child(h_lbl)
+
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(205, 110)
-		btn.text = "%s%s\n%s\n%s" % [h["name"], " [OK]" if is_sel else "", h["title"].split("•")[0].strip_edges(), "Unlocked" if is_u else "[LOCKED] Boss Unlock"]
+		btn.text = "[OK] ACTIVE HERO" if is_sel else ("SELECT HERO" if is_u else "[LOCKED] Boss Unlock")
+		btn.add_theme_font_size_override("font_size", 11.5)
 		UITheme.style_button(btn, is_sel, Color("#fde047") if is_sel else (Color("#64748b") if is_u else Color("#7f1d1d")))
 		btn.disabled = not is_u
 		btn.pressed.connect(func():
@@ -423,19 +455,30 @@ func open_heroes_modal() -> void:
 			GameEvents.loadout_changed.emit(String(save["selected_hero_id"]), String(save["selected_weapon_id"]))
 			open_heroes_modal()
 		)
-		grid.add_child(btn)
+		cv.add_child(btn)
 
 	var detail := PanelContainer.new()
-	detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.05, 0.06, 0.1, 0.92), sel_hero["color"], 8, 14))
+	detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.05, 0.06, 0.1, 0.94), sel_hero["color"], 8, 14))
 	modal_content.add_child(detail)
+	var d_row := HBoxContainer.new()
+	d_row.add_theme_constant_override("separation", 14)
+	detail.add_child(d_row)
+	var d_port := TextureRect.new()
+	d_port.custom_minimum_size = Vector2(96, 96)
+	d_port.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	d_port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if ResourceLoader.exists(String(sel_hero["sprite"])):
+		d_port.texture = load(String(sel_hero["sprite"]))
+	d_row.add_child(d_port)
 	var d_lbl := Label.new()
+	d_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d_lbl.text = "%s — %s\n* Passive (%s): %s\nBase HP: %d  |  Speed: %d  |  Crit: %d%%\n\n* Active %s × %s Special: %s [%s]\n%s" % [
 		sel_hero["name"], sel_hero["title"], sel_hero["passive_name"], sel_hero["passive_desc"],
 		sel_hero["max_hp"], int(sel_hero["move_speed"]), int(sel_hero["crit_chance"] * 100.0),
 		sel_hero["name"], sel_weapon["short_name"], spec["name"], spec["style_tag"], spec["desc"]
 	]
-	detail.add_child(d_lbl)
+	d_row.add_child(d_lbl)
 
 
 func open_weapons_modal() -> void:
@@ -510,6 +553,28 @@ func open_mirror_modal() -> void:
 	var hero := DataRegistry.get_hero(String(save["selected_hero_id"]))
 	var totals := DataRegistry.get_hero_mirror_totals(hero["id"])
 	_open_modal_base("mirror", "RIVENDELL • MIRROR OF GALADRIEL", "%s's Permanent Blessings  (* %d Mithril · %d/%d Ranks)" % [hero["name"], int(save["mithril"]), totals["total_ranks"], totals["max_ranks"]])
+
+	# Mirror First-Game Hero Switcher Pill Bar (.mirror-hero-bar) so players can upgrade any unlocked hero!
+	var hero_bar := HBoxContainer.new()
+	hero_bar.add_theme_constant_override("separation", 6)
+	modal_content.add_child(hero_bar)
+	var unlocked: Array = save.get("unlocked_heroes", [])
+	for h in DataRegistry.HEROES:
+		if not (h["id"] in unlocked):
+			continue
+		var is_cur: bool = String(h["id"]) == String(hero["id"])
+		var h_tot := DataRegistry.get_hero_mirror_totals(String(h["id"]))
+		var hb := Button.new()
+		hb.text = "%s (%d/%d)" % [h["name"], h_tot["total_ranks"], h_tot["max_ranks"]]
+		hb.add_theme_font_size_override("font_size", 12)
+		UITheme.style_button(hb, is_cur, h["color"] if is_cur else Color("#475569"))
+		hb.pressed.connect(func():
+			save["selected_hero_id"] = h["id"]
+			SaveManager.persist()
+			GameEvents.loadout_changed.emit(String(save["selected_hero_id"]), String(save["selected_weapon_id"]))
+			open_mirror_modal()
+		)
+		hero_bar.add_child(hb)
 
 	var grid := GridContainer.new()
 	grid.columns = 2

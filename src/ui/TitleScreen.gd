@@ -38,10 +38,10 @@ func _build_ui() -> void:
 	panel.add_child(vb)
 
 	var eyebrow := Label.new()
-	eyebrow.text = "THE THIRD AGE OF MIDDLE-EARTH • GODOT 4 HD-2D EDITION"
+	eyebrow.text = "THE THIRD AGE OF MIDDLE-EARTH • ACTION ROGUELIKE"
 	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	eyebrow.add_theme_font_size_override("font_size", 12)
-	eyebrow.add_theme_color_override("font_color", Color("#fde047"))
+	eyebrow.add_theme_color_override("font_color", Color("#f4d06f"))
 	vb.add_child(eyebrow)
 
 	var title := Label.new()

@@ -5,6 +5,8 @@ extends CharacterBody2D
 ## - Visible animated weapon swing / bow draw overlay + real physical flying projectiles (Arrows, Bolts, Knives, Crescents!)
 ## - Full Combat Stats (HP, Shield, Death Defiances, One Ring, Perfect Dash, Run Modifiers, 28 Hero x Weapon Specials, 5 Special Evolutions!)
 
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
+
 signal hero_died()
 signal hero_damaged(amount: int)
 signal ring_toggled(active: bool)
@@ -30,8 +32,8 @@ var dash_strike_window: float = 0.0
 var perfect_dash_window: float = 0.0
 var mods: Dictionary = {}
 
-var sprite: Sprite2D
-var anim_mat: ShaderMaterial
+var anim_sprite: AnimatedSprite2D
+var current_anim_name: String = "idle_down"
 var shadow_poly: Polygon2D
 var aura_light: PointLight2D
 var vfx_layer: Node = null
@@ -87,14 +89,9 @@ func _ready() -> void:
 	shadow_poly.color = Color(0.0, 0.0, 0.0, 0.48)
 	add_child(shadow_poly)
 
-	# Painted Hero Sprite + Normal Map + Animated Stride/Cloak/Hit-Flash Shader!
-	sprite = Sprite2D.new()
-	sprite.scale = Vector2(0.46, 0.46)
-	sprite.position = Vector2(0, -48)
-	anim_mat = ShaderMaterial.new()
-	anim_mat.shader = load("res://assets/shaders/hero_anim.gdshader")
-	sprite.material = anim_mat
-	add_child(sprite)
+	# Handcrafted 64x64 4-Directional Children-of-Morta / LPC Animated Pixel Sprite!
+	anim_sprite = LPC.make_animated_sprite("aragorn", 1.72, -26.0)
+	add_child(anim_sprite)
 
 	aura_light = PointLight2D.new()
 	if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png"):
@@ -157,10 +154,12 @@ func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}
 	death_defiances = int(totals["extra_lives"])
 	has_one_ring = bool(SaveManager.current_save.get("one_ring_unlocked", false) and SaveManager.current_save.get("equip_one_ring", false))
 
-	sprite.texture = DataRegistry.make_lit_canvas_texture(
-		String(hero_data["sprite"]),
-		String(hero_data["normal"])
-	)
+	if anim_sprite != null:
+		anim_sprite.sprite_frames = LPC.get_character_frames(hero_id)
+		var base_s := 1.56 if hero_id == "gimli" else 1.72
+		anim_sprite.scale = Vector2(base_s, base_s)
+		anim_sprite.play("idle_down")
+		current_anim_name = "idle_down"
 	aura_light.color = hero_data["color"]
 	special_cd = 0.0
 	special_max_cd = float(weapon_data["special_cd"])
@@ -299,6 +298,7 @@ func _update_visual_animation(delta: float) -> void:
 	var lift := 0.0
 	var extra_rot := 0.0
 	var scale_boost := 1.0
+	var facing_left := cos(aim_angle) < 0.0
 
 	if not special_anim.is_empty():
 		special_anim["timer"] -= delta
@@ -309,34 +309,64 @@ func _update_visual_animation(delta: float) -> void:
 			var t := String(special_anim["type"])
 			if t == "leap_slam":
 				lift = sin(prog * PI) * 62.0
-				extra_rot = (-0.18 if prog < 0.5 else 0.26) * (-1.0 if sprite.flip_h else 1.0)
+				extra_rot = (-0.16 if prog < 0.5 else 0.22) * (-1.0 if facing_left else 1.0)
 			elif t == "magic_dome":
 				lift = sin(minf(1.0, prog * 1.35) * PI) * 24.0
-				scale_boost = 1.0 + sin(prog * PI) * 0.12
+				scale_boost = 1.0 + sin(prog * PI) * 0.14
 			elif t == "spin":
-				extra_rot = sin(prog * TAU * 2.0) * 0.15
-				scale_boost = 1.0 + sin(prog * PI) * 0.12
-				sprite.scale = Vector2(0.46 * scale_boost * (1.0 if cos(prog * TAU * 2.0) >= 0.0 else -1.0), 0.46 * scale_boost)
+				scale_boost = 1.0 + sin(prog * PI) * 0.14
 			elif t == "bow_charge":
-				extra_rot = -0.14 * (-1.0 if sprite.flip_h else 1.0)
+				extra_rot = -0.10 * (-1.0 if facing_left else 1.0)
 			elif t == "rush":
-				extra_rot = 0.28 * (-1.0 if sprite.flip_h else 1.0)
+				extra_rot = 0.22 * (-1.0 if facing_left else 1.0)
 
-	sprite.flip_h = cos(aim_angle) < 0.0
-	sprite.position = Vector2(0, -48.0 - lift)
-	sprite.rotation = extra_rot
-	if special_anim.is_empty() or String(special_anim.get("type", "")) != "spin":
-		sprite.scale = Vector2(0.46 * scale_boost, 0.46 * scale_boost)
+	# Choose real 4-directional LPC pixel-art animation clip!
+	var dir_str := LPC.angle_to_dir(aim_angle)
+	if spd_ratio > 0.12 and attack_anim <= 0.0 and special_anim.is_empty() and not is_charging:
+		dir_str = LPC.angle_to_dir(velocity.angle())
+	var w_grp := String(weapon_data.get("group", "swords"))
+	var want_anim := "idle_" + dir_str
+	if not special_anim.is_empty():
+		var st := String(special_anim.get("type", ""))
+		if st == "bow_charge":
+			want_anim = "shoot_" + dir_str
+		elif st == "magic_dome":
+			want_anim = "cast_" + dir_str
+		elif st == "spin":
+			var spin_dirs := ["down", "left", "up", "right"]
+			var s_idx := int(floor(walk_phase * 2.5 + float(Time.get_ticks_msec()) * 0.02)) % 4
+			want_anim = "slash_" + spin_dirs[s_idx]
+		else:
+			want_anim = "slash_" + dir_str
+	elif attack_anim > 0.0:
+		if w_grp == "bows":
+			want_anim = "shoot_" + dir_str
+		elif w_grp == "magic":
+			want_anim = "cast_" + dir_str
+		else:
+			want_anim = "slash_" + dir_str
+	elif is_charging:
+		want_anim = ("shoot_" if w_grp == "bows" else ("cast_" if w_grp == "magic" else "slash_")) + dir_str
+	elif spd_ratio > 0.08:
+		want_anim = "walk_" + dir_str
 
-	# Drive real-time vertex stride, cloak flutter, breathing, attack lunge, and flash shader!
-	anim_mat.set_shader_parameter("move_speed", spd_ratio)
-	anim_mat.set_shader_parameter("walk_phase", walk_phase)
-	anim_mat.set_shader_parameter("attack_punch", clampf(attack_anim / 0.22, 0.0, 1.0))
-	anim_mat.set_shader_parameter("facing_sign", -1.0 if sprite.flip_h else 1.0)
-	anim_mat.set_shader_parameter("flash_amount", clampf(flash_timer / 0.16, 0.0, 1.0))
-	anim_mat.set_shader_parameter("rim_strength", 0.7 if (shield > 0.0 or ring_active) else 0.0)
-	anim_mat.set_shader_parameter("rim_color", Color("#fbbf24") if ring_active else Color("#7dd3fc"))
-	anim_mat.set_shader_parameter("ring_alpha", 0.52 if ring_active else (0.68 if invuln_timer > 0.0 else 1.0))
+	if anim_sprite != null:
+		var base_s := 1.56 if String(hero_data.get("id", "")) == "gimli" else 1.72
+		anim_sprite.position = Vector2(0.0, -26.0 - lift)
+		anim_sprite.rotation = extra_rot
+		anim_sprite.scale = Vector2(base_s * scale_boost, base_s * scale_boost)
+		if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_anim):
+			if current_anim_name != want_anim or not anim_sprite.is_playing():
+				current_anim_name = want_anim
+				anim_sprite.play(want_anim)
+			anim_sprite.speed_scale = clampf(0.85 + spd_ratio * 0.45, 0.85, 1.5) if want_anim.begins_with("walk_") else 1.0
+		var alpha := 0.48 if ring_active else (0.72 if invuln_timer > 0.0 else 1.0)
+		if flash_timer > 0.04:
+			anim_sprite.modulate = Color(2.4, 2.2, 2.0, alpha)
+		elif ring_active:
+			anim_sprite.modulate = Color(1.1, 0.96, 0.55, alpha)
+		else:
+			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
 
 	var shadow_scale := maxf(0.42, 1.0 - lift * 0.01)
 	shadow_poly.scale = Vector2(shadow_scale, shadow_scale)

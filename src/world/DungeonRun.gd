@@ -5,6 +5,7 @@ extends Node2D
 ## Hobbit Camps, Act-Scaled Merry & Pippin Shop, Gold/Mithril Pickups, and Run Progression.
 
 const RunCatalog := preload("res://src/data/RunCatalog.gd")
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
 const EnemyScript := preload("res://src/entities/enemies/EnemyUnit.gd")
 const HobbitAllyScript := preload("res://src/entities/enemies/HobbitAlly.gd")
 const BossScript := preload("res://src/entities/bosses/BossUnit.gd")
@@ -12,16 +13,22 @@ const HeroScript := preload("res://src/entities/hero/HeroController.gd")
 const ProjectileScript := preload("res://src/vfx/ProjectileManager.gd")
 const VFXScript := preload("res://src/vfx/SpecialVFXLayer.gd")
 
+signal screen_flash_requested(color: Color, intensity: float)
+
 const FOG_COLS := 16
 const FOG_ROWS := 12
 
 var hero: CharacterBody2D
 var projectile_mgr: Node2D
 var vfx_layer: Node2D
+var camera: Camera2D
 var arena_root: Node2D
 var entities_root: Node2D
 var canvas_mod: CanvasModulate
 var floor_layer: Node2D
+var brazier_lights: Array[PointLight2D] = []
+var hit_stop_timer: float = 0.0
+var camera_trauma: float = 0.0
 
 # Run State
 var act_index: int = 0
@@ -83,7 +90,8 @@ func _ready() -> void:
 	add_child(floor_layer)
 
 	arena_root = Node2D.new()
-	arena_root.z_index = -5
+	arena_root.y_sort_enabled = true
+	arena_root.z_index = 2
 	add_child(arena_root)
 
 	entities_root = Node2D.new()
@@ -105,16 +113,18 @@ func _ready() -> void:
 	hero.vfx_layer = vfx_layer
 	hero.proj_manager = projectile_mgr
 	hero.enemies_provider = Callable(self, "get_combat_targets")
+	hero.camera_shake_cb = Callable(self, "add_camera_shake")
 	hero.hero_died.connect(_on_hero_died)
+	hero.hero_damaged.connect(_on_hero_damaged)
 	hero.ring_toggled.connect(_on_ring_toggled)
 	entities_root.add_child(hero)
 
-	var cam := Camera2D.new()
-	cam.position_smoothing_enabled = true
-	cam.position_smoothing_speed = 8.0
-	cam.zoom = Vector2(1.0, 1.0)
-	hero.add_child(cam)
-	cam.make_current()
+	camera = Camera2D.new()
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 8.0
+	camera.zoom = Vector2(1.04, 1.04)
+	hero.add_child(camera)
+	camera.make_current()
 
 	var hero_id := String(SaveManager.current_save.get("selected_hero_id", "aragorn"))
 	var weapon_id := String(SaveManager.current_save.get("selected_weapon_id", "sword"))
@@ -149,8 +159,21 @@ func _process(delta: float) -> void:
 	if is_paused:
 		return
 
+	if hit_stop_timer > 0.0:
+		hit_stop_timer = maxf(0.0, hit_stop_timer - delta)
+		return
+
 	_time += delta
 	run_time += delta
+	for i in range(brazier_lights.size()):
+		if is_instance_valid(brazier_lights[i]):
+			brazier_lights[i].energy = 1.45 + sin(_time * 9.5 + float(i) * 1.9) * 0.25
+	if camera_trauma > 0.01 and is_instance_valid(camera):
+		var mag := camera_trauma * camera_trauma * 18.0
+		camera.offset = Vector2(randf_range(-mag, mag), randf_range(-mag, mag))
+		camera_trauma = maxf(0.0, camera_trauma - delta * 2.8)
+	elif is_instance_valid(camera):
+		camera.offset = Vector2.ZERO
 	_update_fog_of_war()
 	_update_pickups(delta)
 	_update_hazards(delta)
@@ -255,6 +278,11 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 	active_allies.clear()
 	for child in arena_root.get_children():
 		child.queue_free()
+	for child in floor_layer.get_children():
+		child.queue_free()
+	brazier_lights.clear()
+	hit_stop_timer = 0.0
+	camera_trauma = 0.0
 
 	# Record best act reached
 	var stats: Dictionary = SaveManager.current_save.get("stats", {})
@@ -271,10 +299,11 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 	if total_chambers_cleared > 0 and r_heal > 0:
 		hero.hp = mini(hero.max_hp, hero.hp + r_heal)
 
-	# Set Arena Dimensions & Lighting
+	# Set Arena Dimensions & Moody Children-of-Morta Lighting
 	arena_half = Vector2(960.0, 660.0) if kind == "combat" else Vector2(780.0, 480.0)
 	projectile_mgr.arena_bounds = Rect2(-arena_half, arena_half * 2.0)
-	canvas_mod.color = current_biome.get("ambient", Color("#b8c8ba"))
+	var amb: Color = current_biome.get("ambient", Color("#a9c4b4"))
+	canvas_mod.color = amb.darkened(0.12)
 	_reset_fog_of_war()
 	_build_chamber_geometry(kind)
 
@@ -307,6 +336,7 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 		current_hobbit = RunCatalog.HOBBIT_ENCOUNTERS[randi() % RunCatalog.HOBBIT_ENCOUNTERS.size()]
 		current_room_title = "Fellowship Camp — %s" % String(current_hobbit["name"])
 		room_pedestal = {"kind": "hobbit", "pos": Vector2(0.0, -40.0), "label": "Talk to %s" % String(current_hobbit["name"]), "color": current_hobbit["color"]}
+		_spawn_pedestal_visuals("hobbit", Vector2(0.0, -40.0), current_hobbit["color"])
 		_spawn_exit_doors()
 		GameEvents.chamber_banner_requested.emit("SHADE OF THE SHIRE", current_room_title, Color("#86efac"))
 	elif kind == "shop":
@@ -315,6 +345,7 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 		room_cleared = true
 		current_room_title = "Merry & Pippin's Second Breakfast Cart"
 		room_pedestal = {"kind": "shop", "pos": Vector2(0.0, -40.0), "label": "Browse Merry & Pippin's Cart", "color": Color("#f7a959")}
+		_spawn_pedestal_visuals("shop", Vector2(0.0, -40.0), Color("#f7a959"))
 		_spawn_exit_doors()
 		GameEvents.chamber_banner_requested.emit("SECOND BREAKFAST CART", "Act %d Supply Prices" % [act_index + 1], Color("#f7a959"))
 	elif kind == "boss":
@@ -393,23 +424,170 @@ func _build_chamber_geometry(kind: String) -> void:
 		# Peaceful Hobbit Camp or Merry & Pippin Supply Cart clearing
 		braziers = [Vector2(-240.0, -140.0), Vector2(240.0, -140.0), Vector2(-240.0, 140.0), Vector2(240.0, 140.0)]
 
-	# Create physics colliders for interior walls & pillars
+	# Create physics colliders & handcrafted LPC pixel-art dungeon visuals!
+	_build_pixel_floor_and_perimeter(hw, hh)
+	var wall_tint: Color = current_biome.get("wall_top", Color("#5c6d63")).lightened(0.32)
 	for w in walls:
 		_add_solid_rect(w["pos"], w["size"])
+		_add_pixel_wall_visual(w["pos"], w["size"], wall_tint)
 	for p in pillars:
 		_add_solid_circle(p["pos"], float(p["r"]))
+		var pil := LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 160), Vector2(2.0, 1.0), wall_tint)
+		pil.position = (p["pos"] as Vector2) + Vector2(0.0, -46.0)
+		arena_root.add_child(pil)
 
-	# Add warm flickering PointLight2D braziers!
+	# Standing LPC Pixel-Art Braziers + Flickering PointLight2D!
 	var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png") if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png") else null
-	if light_tex != null:
-		for bp in braziers:
+	for bp in braziers:
+		var br_sp := LPC.make_pixel_sprite("castle_lightsources.png", Rect2(118, 10, 20, 96), Vector2(1.5, 1.3), Color.WHITE)
+		br_sp.position = bp + Vector2(0.0, -42.0)
+		arena_root.add_child(br_sp)
+		if light_tex != null:
 			var pl := PointLight2D.new()
-			pl.position = bp
+			pl.position = bp + Vector2(0.0, -78.0)
 			pl.texture = light_tex
-			pl.texture_scale = 2.1
-			pl.energy = 1.15
+			pl.texture_scale = 2.6
+			pl.energy = 1.55
 			pl.color = current_biome.get("brazier", Color("#ffaa44"))
 			arena_root.add_child(pl)
+			brazier_lights.append(pl)
+
+	# Pixel-art LPC Barrels & Caches!
+	for b in barrels:
+		var b_node: Sprite2D
+		if String(b["type"]) == "magma_crystal":
+			b_node = LPC.make_pixel_sprite("lava.png", Rect2(32, 96, 32, 32), Vector2(1.3, 1.5), Color("#ff7024"))
+		else:
+			b_node = LPC.make_pixel_sprite("barrel.png", Rect2(0, 8, 32, 42), Vector2(1.45, 1.45), Color("#d9a373") if String(b["type"]) == "oil_barrel" else Color("#9e7a64"))
+		b_node.position = (b["pos"] as Vector2) + Vector2(0.0, -10.0)
+		arena_root.add_child(b_node)
+		b["node"] = b_node
+
+	for c in caches:
+		var c_node: Sprite2D
+		var ct := String(c["type"])
+		if ct == "gold_chest":
+			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.85, 1.85), Color("#ffe4a0"))
+		elif ct == "lembas_cache":
+			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.75, 1.75), Color("#86efac"))
+		else:
+			c_node = LPC.make_pixel_sprite("rock.png", Rect2(0, 0, 64, 64), Vector2(1.15, 1.15), Color("#7dd3fc"))
+		c_node.position = (c["pos"] as Vector2) + Vector2(0.0, -8.0)
+		arena_root.add_child(c_node)
+		c["node"] = c_node
+
+
+func _build_pixel_floor_and_perimeter(hw: float, hh: float) -> void:
+	var floor_b: Color = current_biome.get("floor_b", Color("#1b2720"))
+	var void_bg := ColorRect.new()
+	void_bg.color = floor_b.darkened(0.75)
+	void_bg.position = Vector2(-hw - 700.0, -hh - 500.0)
+	void_bg.size = Vector2(hw * 2.0 + 1400.0, hh * 2.0 + 1000.0)
+	floor_layer.add_child(void_bg)
+
+	var floor_tint: Color = current_biome.get("floor_a", Color("#2a3b30")).lightened(0.55)
+	var wall_tint: Color = current_biome.get("wall_top", Color("#4e5e54")).lightened(0.40)
+	var floor_tex: AtlasTexture
+	if act_index == 3:
+		floor_tex = LPC.get_tile_atlas("lavarock.png", Rect2(32, 96, 32, 32))
+	elif act_index == 1:
+		floor_tex = LPC.get_tile_atlas("castlefloors.png", Rect2(48, 48, 64, 64))
+	else:
+		floor_tex = LPC.get_tile_atlas("castlefloors.png", Rect2(160, 192, 64, 64))
+	var step := 128.0 if act_index != 3 else 96.0
+	var scl := Vector2(2.0, 2.0) if act_index != 3 else Vector2(3.0, 3.0)
+	var x := -hw
+	while x < hw:
+		var y := -hh
+		while y < hh:
+			var sp := Sprite2D.new()
+			sp.texture = floor_tex
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sp.scale = scl
+			sp.position = Vector2(x + step * 0.5, y + step * 0.5)
+			sp.modulate = floor_tint
+			floor_layer.add_child(sp)
+			y += step
+		x += step
+
+	# Carved Stone North Perimeter Wall!
+	var wall_file := "dungeon.png" if act_index >= 2 else "castlewalls.png"
+	var wall_rect := Rect2(0, 0, 96, 96) if act_index >= 2 else Rect2(32, 208, 64, 96)
+	var wall_tex := LPC.get_tile_atlas(wall_file, wall_rect)
+	var seg_w := 128.0
+	var wx := -hw
+	while wx < hw:
+		var wsp := Sprite2D.new()
+		wsp.texture = wall_tex
+		wsp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		wsp.scale = Vector2(seg_w / wall_rect.size.x, 1.15)
+		wsp.position = Vector2(wx + seg_w * 0.5, -hh - 26.0)
+		wsp.modulate = wall_tint
+		floor_layer.add_child(wsp)
+		wx += seg_w
+
+
+func _add_pixel_wall_visual(center: Vector2, sz: Vector2, tint: Color) -> void:
+	var wall_file := "dungeon.png" if act_index >= 2 else "castlewalls.png"
+	var wall_rect := Rect2(0, 0, 96, 96) if act_index >= 2 else Rect2(32, 208, 64, 96)
+	var tex := LPC.get_tile_atlas(wall_file, wall_rect)
+	var cols := maxi(1, int(round(sz.x / 96.0)))
+	var rows := maxi(1, int(round(sz.y / 80.0)))
+	var cw := sz.x / float(cols)
+	var ch := sz.y / float(rows)
+	for cx in range(cols):
+		for cy in range(rows):
+			var sp := Sprite2D.new()
+			sp.texture = tex
+			sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			sp.scale = Vector2(cw / wall_rect.size.x, (ch + 16.0) / wall_rect.size.y)
+			sp.position = Vector2(center.x - sz.x * 0.5 + (float(cx) + 0.5) * cw, center.y - sz.y * 0.5 + (float(cy) + 0.5) * ch - 8.0)
+			sp.modulate = tint
+			arena_root.add_child(sp)
+
+
+func _spawn_pedestal_visuals(kind: String, pos: Vector2, accent: Color) -> void:
+	if kind == "hobbit":
+		var hob := LPC.make_animated_sprite("frodo", 1.55, -20.0)
+		hob.position = pos + Vector2(-28.0, -10.0)
+		arena_root.add_child(hob)
+		var bar := LPC.make_pixel_sprite("barrel.png", Rect2(0, 8, 32, 42), Vector2(1.4, 1.4))
+		bar.position = pos + Vector2(46.0, -6.0)
+		arena_root.add_child(bar)
+	elif kind == "shop":
+		var tbl := LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(1.35, 1.0))
+		tbl.position = pos + Vector2(0.0, -6.0)
+		arena_root.add_child(tbl)
+		var merch := LPC.make_animated_sprite("sam", 1.55, -20.0)
+		merch.position = pos + Vector2(0.0, -48.0)
+		arena_root.add_child(merch)
+		var ch := LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.5, 1.5), Color("#ffe4a0"))
+		ch.position = pos + Vector2(72.0, 2.0)
+		arena_root.add_child(ch)
+	elif kind == "boon":
+		var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png") if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png") else null
+		if light_tex != null:
+			var pl := PointLight2D.new()
+			pl.position = pos
+			pl.texture = light_tex
+			pl.color = accent
+			pl.energy = 1.8
+			pl.texture_scale = 2.4
+			arena_root.add_child(pl)
+
+
+func add_camera_shake(amount: float) -> void:
+	camera_trauma = minf(1.2, camera_trauma + clampf(amount / 18.0, 0.14, 0.65))
+
+
+func trigger_hit_stop(duration: float = 0.042) -> void:
+	hit_stop_timer = maxf(hit_stop_timer, clampf(duration, 0.015, 0.085))
+
+
+func _on_hero_damaged(_amount: int) -> void:
+	trigger_hit_stop(0.045)
+	add_camera_shake(9.5)
+	screen_flash_requested.emit(Color("#ef4444"), 0.72)
 
 
 func _add_solid_rect(center: Vector2, sz: Vector2) -> void:
@@ -670,6 +848,20 @@ func _spawn_exit_doors() -> void:
 	elif chamber_kind == "shop":
 		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue to Chamber 3 (Elite Waves)", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": Color("#fb923c")})
 
+	for sp in doors:
+		var arch := LPC.make_pixel_sprite("castlewalls.png", Rect2(16, 352, 96, 128), Vector2(1.45, 1.05), Color("#c2d0d8"))
+		arch.position = (sp["pos"] as Vector2) + Vector2(0.0, -32.0)
+		arena_root.add_child(arch)
+		var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png") if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png") else null
+		if light_tex != null:
+			var pl := PointLight2D.new()
+			pl.position = sp["pos"]
+			pl.texture = light_tex
+			pl.color = sp.get("color", Color("#fbbf24"))
+			pl.energy = 1.65
+			pl.texture_scale = 2.4
+			arena_root.add_child(pl)
+
 
 func _spawn_pickup(pos: Vector2, kind: String, amount: int) -> void:
 	pickups.append({"pos": pos, "kind": kind, "amount": amount, "age": 0.0})
@@ -723,11 +915,15 @@ func _update_barrels_from_attacks() -> void:
 					break
 		if hit_it:
 			b["alive"] = false
+			if is_instance_valid(b.get("node")):
+				b["node"].queue_free()
 			_detonate_barrel(bpos, String(b["type"]))
 
 
 func _detonate_barrel(pos: Vector2, _btype: String) -> void:
 	AudioManager.play_sfx("barrel_boom", 0.08, -5.0)
+	trigger_hit_stop(0.045)
+	add_camera_shake(12.0)
 	vfx_layer.spawn_ring(pos, 155.0, Color("#ff6a1a"), 7.0, 0.48)
 	for t in get_combat_targets():
 		if is_instance_valid(t) and t.global_position.distance_to(pos) <= 165.0:
@@ -776,6 +972,13 @@ func trigger_nearby_interaction() -> void:
 	elif ptype == "cache":
 		data["opened"] = true
 		var ctype := String(data["type"])
+		if is_instance_valid(data.get("node")):
+			var cn: Sprite2D = data["node"]
+			if ctype in ["gold_chest", "lembas_cache"]:
+				cn.texture = LPC.get_tile_atlas("chests.png", Rect2(0, 64, 32, 32))
+				cn.modulate = Color("#94a3b8")
+			else:
+				cn.modulate = Color("#475569")
 		if ctype == "gold_chest":
 			var amt := 28 + act_index * 12
 			gold += amt
@@ -982,129 +1185,77 @@ func _draw() -> void:
 		return
 	var hw := arena_half.x
 	var hh := arena_half.y
-	var floor_a: Color = current_biome.get("floor_a", Color("#233228"))
-	var floor_b: Color = current_biome.get("floor_b", Color("#1b2720"))
-	var wall_top: Color = current_biome.get("wall_top", Color("#384d3f"))
 	var wall_side: Color = current_biome.get("wall_side", Color("#16221b"))
 	var trim: Color = current_biome.get("trim", Color("#6d9174"))
-	var braz_col: Color = current_biome.get("brazier", Color("#ffaa44"))
 
-	# Deep outer void backdrop
-	draw_rect(Rect2(-hw - 700.0, -hh - 500.0, hw * 2.0 + 1400.0, hh * 2.0 + 1000.0), floor_b.darkened(0.68))
+	# Outer stone fortress rim border
+	draw_rect(Rect2(-hw - 18.0, -hh - 18.0, hw * 2.0 + 36.0, hh * 2.0 + 36.0), wall_side, false, 20.0)
+	draw_rect(Rect2(-hw, -hh, hw * 2.0, hh * 2.0), trim.darkened(0.25), false, 3.0)
 
-	# Flagstone checkerboard tile floor
-	var tile := 96.0
-	var x := -hw
-	var col_i := 0
-	while x < hw:
-		var y := -hh
-		var row_i := 0
-		while y < hh:
-			var w_t := minf(tile, hw - x)
-			var h_t := minf(tile, hh - y)
-			draw_rect(Rect2(x, y, w_t, h_t), floor_a if (col_i + row_i) % 2 == 0 else floor_b)
-			draw_rect(Rect2(x, y, w_t, h_t), trim.darkened(0.45), false, 1.0)
-			y += tile
-			row_i += 1
-		x += tile
-		col_i += 1
-
-	# Outer stone fortress rim
-	draw_rect(Rect2(-hw - 26.0, -hh - 26.0, hw * 2.0 + 52.0, hh * 2.0 + 52.0), wall_side, false, 28.0)
-	draw_rect(Rect2(-hw, -hh, hw * 2.0, hh * 2.0), trim, false, 4.0)
-
-	# Hazards
+	# Hazards (Glowing Elemental Floor Zones / Iron Spike Grates)
 	for h in hazards:
 		var hp_pos: Vector2 = h["pos"]
 		var hr: float = float(h["r"])
 		var htype := String(h["type"])
 		var hcol := Color("#ff491c") if htype == "lava_pool" else (Color("#38bdf8") if htype == "frost_mist" else (Color("#2dd4bf") if htype == "morgul_curse" else Color("#94a3b8")))
-		var pulse := 0.25 + sin(_time * 4.0) * 0.08
+		var pulse := 0.24 + sin(_time * 4.0) * 0.08
 		draw_circle(hp_pos, hr, Color(hcol.r, hcol.g, hcol.b, pulse))
-		draw_arc(hp_pos, hr, 0.0, TAU, 32, Color(hcol.r, hcol.g, hcol.b, 0.78), 2.5, true)
+		draw_arc(hp_pos, hr, 0.0, TAU, 32, Color(hcol.r, hcol.g, hcol.b, 0.72), 2.2, true)
+		if htype == "spike_grate":
+			for si in range(8):
+				var sa := float(si) * TAU / 8.0
+				var sp := hp_pos + Vector2(cos(sa), sin(sa)) * (hr * 0.55)
+				draw_colored_polygon(PackedVector2Array([sp + Vector2(-5, 6), sp + Vector2(5, 6), sp + Vector2(0, -10)]), Color("#cbd5e1"))
 
-	# Interior 3D Extruded Stone Walls
-	for w in walls:
-		var wp: Vector2 = w["pos"]
-		var ws: Vector2 = w["size"]
-		var r_base := Rect2(wp - ws * 0.5, ws)
-		draw_rect(Rect2(r_base.position + Vector2(6.0, 10.0), r_base.size), Color(0.0, 0.0, 0.0, 0.35))
-		draw_rect(r_base, wall_side)
-		draw_rect(Rect2(r_base.position + Vector2(0.0, -14.0), r_base.size), wall_top)
-		draw_rect(Rect2(r_base.position + Vector2(0.0, -14.0), r_base.size), trim, false, 2.0)
-
-	# Stone Pillars
-	for p in pillars:
-		var pp: Vector2 = p["pos"]
-		var pr: float = float(p["r"])
-		draw_circle(pp + Vector2(5.0, 8.0), pr, Color(0.0, 0.0, 0.0, 0.4))
-		draw_circle(pp, pr, wall_side)
-		draw_circle(pp + Vector2(0.0, -14.0), pr * 0.92, wall_top)
-		draw_arc(pp + Vector2(0.0, -14.0), pr * 0.92, 0.0, TAU, 24, trim, 2.0, true)
-
-	# Flickering Braziers
-	for bp in braziers:
-		var flick := 1.0 + sin(_time * 11.0 + bp.x) * 0.16
-		draw_circle(bp, 14.0, Color("#2c2520"))
-		draw_circle(bp, 9.0 * flick, braz_col)
-		draw_circle(bp, 4.5 * flick, Color("#fef08a"))
-
-	# Explosive Barrels / Magma Crystals
+	# Subtle warning fuse glow on live barrels
 	for b in barrels:
 		if not bool(b["alive"]):
 			continue
 		var bpos: Vector2 = b["pos"]
-		var is_magma := String(b["type"]) == "magma_crystal"
-		draw_circle(bpos + Vector2(0.0, 6.0), 18.0, Color(0.0, 0.0, 0.0, 0.38))
-		draw_circle(bpos, 16.0, Color("#ff491c") if is_magma else Color("#7c3f1d"))
-		draw_arc(bpos, 16.0, 0.0, TAU, 16, Color("#fde047") if is_magma else Color("#f97316"), 2.4, true)
+		var spark_p := 1.0 + sin(_time * 12.0 + bpos.x) * 0.25
+		draw_circle(bpos + Vector2(0.0, -34.0), 6.5 * spark_p, Color("#ff7024", 0.78))
+		draw_circle(bpos + Vector2(0.0, -34.0), 3.0, Color("#fef08a"))
 
-	# Discoverable Caches
+	# Subtle shimmer halo on unopened treasure caches
 	for c in caches:
 		if bool(c["opened"]):
 			continue
 		var cpos: Vector2 = c["pos"]
 		var ct := String(c["type"])
 		var cc := Color("#fbbf24") if ct == "gold_chest" else (Color("#4ade80") if ct == "lembas_cache" else Color("#7dd3fc"))
-		draw_circle(cpos, 24.0 + sin(_time * 4.0) * 3.0, Color(cc.r, cc.g, cc.b, 0.22))
-		draw_rect(Rect2(cpos - Vector2(15.0, 11.0), Vector2(30.0, 22.0)), cc.darkened(0.35))
-		draw_rect(Rect2(cpos - Vector2(15.0, 11.0), Vector2(30.0, 22.0)), cc, false, 2.5)
+		draw_arc(cpos + Vector2(0.0, 6.0), 28.0 + sin(_time * 4.0) * 3.0, 0.0, TAU, 24, Color(cc.r, cc.g, cc.b, 0.55), 2.0, true)
 
-	# Pickups (Gold & Mithril)
+	# Pickups (Spinning Gold Coins & Mithril Shards)
 	for pk in pickups:
 		var ppos: Vector2 = pk["pos"]
 		var is_m := String(pk["kind"]) == "mithril"
 		var pc := Color("#7dd3fc") if is_m else Color("#fbbf24")
-		draw_circle(ppos, 9.0 if is_m else 7.0, pc)
-		draw_circle(ppos, 4.0, Color.WHITE)
+		var bob := sin(_time * 6.0 + ppos.x) * 3.0
+		draw_circle(ppos + Vector2(0.0, bob), 9.0 if is_m else 7.0, pc)
+		draw_circle(ppos + Vector2(0.0, bob), 4.0, Color.WHITE)
 
-	# Room Pedestal (Valar Boon Orb / Hobbit Campfire / Merry & Pippin Cart)
+	# Room Pedestal Auras (Valar Boon Orb / Hobbit Campfire / Shop)
 	if not room_pedestal.is_empty():
 		var rp: Vector2 = room_pedestal["pos"]
 		var rc: Color = room_pedestal.get("color", Color("#fbbf24"))
 		var rkind := String(room_pedestal["kind"])
 		var pulse := 1.0 + sin(_time * 3.8) * 0.1
-		draw_circle(rp, 54.0 * pulse, Color(rc.r, rc.g, rc.b, 0.22))
-		draw_arc(rp, 48.0 * pulse, 0.0, TAU, 32, rc, 3.0, true)
+		draw_arc(rp, 54.0 * pulse, 0.0, TAU, 32, Color(rc.r, rc.g, rc.b, 0.65), 2.8, true)
 		if rkind == "boon":
-			draw_circle(rp + Vector2(0.0, -8.0 + sin(_time * 4.0) * 6.0), 18.0, rc)
-			draw_circle(rp + Vector2(0.0, -8.0 + sin(_time * 4.0) * 6.0), 9.0, Color.WHITE)
+			var oy := -16.0 + sin(_time * 4.0) * 7.0
+			draw_circle(rp + Vector2(0.0, oy), 22.0, Color(rc.r, rc.g, rc.b, 0.35))
+			draw_circle(rp + Vector2(0.0, oy), 14.0, rc)
+			draw_circle(rp + Vector2(0.0, oy), 7.0, Color.WHITE)
 		elif rkind == "hobbit":
-			draw_circle(rp + Vector2(0.0, 10.0), 18.0, Color("#3b6e52"))
-			draw_circle(rp + Vector2(0.0, -10.0), 11.0, Color("#f2c8a2"))
-			draw_circle(rp + Vector2(34.0, 18.0), 10.0 * pulse, Color("#ff7024")) # Campfire!
-		elif rkind == "shop":
-			draw_rect(Rect2(rp - Vector2(44.0, 22.0), Vector2(88.0, 44.0)), Color("#6b4628"))
-			draw_rect(Rect2(rp - Vector2(44.0, 22.0), Vector2(88.0, 44.0)), Color("#fbbf24"), false, 3.0)
-			draw_circle(rp + Vector2(-30.0, 24.0), 10.0, Color("#3a2416"))
-			draw_circle(rp + Vector2(30.0, 24.0), 10.0, Color("#3a2416"))
+			var fp := rp + Vector2(22.0, 12.0)
+			draw_circle(fp, 14.0 * pulse, Color("#ff7024", 0.55))
+			draw_circle(fp, 8.0 * pulse, Color("#fde047"))
 
-	# Glowing Exit Doors
+	# Glowing Portal Vortex inside each Gothic Exit Doorway
 	for d in doors:
 		var dp: Vector2 = d["pos"]
 		var dc: Color = d.get("color", Color("#fbbf24"))
 		var pulse := 1.0 + sin(_time * 4.5) * 0.08
-		draw_rect(Rect2(dp - Vector2(56.0, 28.0), Vector2(112.0, 56.0)), Color(dc.r, dc.g, dc.b, 0.25))
-		draw_rect(Rect2(dp - Vector2(56.0, 28.0), Vector2(112.0, 56.0)), dc, false, 3.5)
-		draw_circle(dp, 22.0 * pulse, Color(dc.r, dc.g, dc.b, 0.55))
-		draw_circle(dp, 10.0, Color.WHITE)
+		draw_circle(dp + Vector2(0.0, -14.0), 30.0 * pulse, Color(dc.r, dc.g, dc.b, 0.36))
+		draw_arc(dp + Vector2(0.0, -14.0), 26.0 * pulse, _time * 2.5, _time * 2.5 + 2.4, 18, dc, 3.2, true)
+		draw_circle(dp + Vector2(0.0, -14.0), 11.0, Color.WHITE)

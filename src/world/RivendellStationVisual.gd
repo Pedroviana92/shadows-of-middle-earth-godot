@@ -3,6 +3,8 @@ extends Node2D
 ## Draws rich multi-layered Elven stonework, weapons racks, Council banners, Mirror pedestal,
 ## levitating One Ring plinth, Red Book lectern, and the Grand Northern Embark Portal.
 
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
+
 var station_id: String = "heroes"
 var accent_color: Color = Color("#fde047")
 var anim_t: float = 0.0
@@ -11,6 +13,23 @@ var anim_t: float = 0.0
 func setup(p_id: String, p_color: Color) -> void:
 	station_id = p_id
 	accent_color = p_color
+	# Attach authentic pixel-art LPC architectural backdrops behind shrine details!
+	if station_id == "embark":
+		var arch := LPC.make_pixel_sprite("castlewalls.png", Rect2(16, 352, 96, 128), Vector2(1.75, 1.35), Color("#cfe0d8"))
+		arch.position = Vector2(0, -64)
+		arch.z_index = -1
+		add_child(arch)
+	elif station_id == "weapons":
+		var tbl := LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(1.25, 0.92), Color("#d8c2a6"))
+		tbl.position = Vector2(0, -18)
+		tbl.z_index = -1
+		add_child(tbl)
+	elif station_id == "heroes":
+		for sx in [-48.0, 48.0]:
+			var pil := LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 160), Vector2(1.1, 0.65), Color("#c6dad2"))
+			pil.position = Vector2(sx, -42)
+			pil.z_index = -1
+			add_child(pil)
 	queue_redraw()
 
 

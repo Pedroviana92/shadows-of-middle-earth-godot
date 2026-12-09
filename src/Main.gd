@@ -66,7 +66,7 @@ func _enter_rivendell_hub() -> void:
 	run_ui.visible = false
 	run_ui.run_ref = null
 
-	hub_scene = load("res://src/3d/RivendellHub3D.gd").new()
+	hub_scene = load("res://src/world/RivendellHub.gd").new()
 	add_child(hub_scene)
 
 	hub_ui.hub_ref = hub_scene
@@ -85,10 +85,10 @@ func _enter_dungeon_run() -> void:
 	hub_ui.hub_ref = null
 	_clear_world_scenes()
 
-	run_scene = load("res://src/3d/DungeonRun3D.gd").new()
+	run_scene = load("res://src/world/DungeonRun.gd").new()
 	add_child(run_scene)
-	if run_scene.vfx != null:
-		run_scene.vfx.screen_flash_requested.connect(run_ui.trigger_damage_flash)
+	if run_scene.has_signal("screen_flash_requested"):
+		run_scene.screen_flash_requested.connect(run_ui.trigger_damage_flash)
 
 	run_ui.run_ref = run_scene
 	run_ui.visible = true

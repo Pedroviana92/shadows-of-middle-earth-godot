@@ -3,7 +3,12 @@ extends CharacterBody2D
 ## Evades nearby hunters and fights back with low-power Sting / Cast-Iron Pan strikes so the player
 ## must actively peel Boromir and Orc/Uruk raiders to keep both Hobbits alive.
 
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
+
 signal ally_fell(ally_id: String, ally_name: String)
+
+var anim_sprite: AnimatedSprite2D = null
+var current_anim_name: String = ""
 
 var ally_id: String = "frodo"
 var display_name: String = "Frodo Baggins"
@@ -44,6 +49,10 @@ func setup_hobbit(id: String, start_pos: Vector2) -> void:
 	add_child(col)
 	collision_layer = 8
 	collision_mask = 1
+
+	anim_sprite = LPC.make_animated_sprite("frodo" if ally_id == "frodo" else "sam", 1.32, -18.0)
+	add_child(anim_sprite)
+	current_anim_name = "idle_down"
 
 
 func _physics_process(delta: float) -> void:
@@ -112,23 +121,20 @@ func take_damage(raw_dmg: float, _src_pos: Vector2 = Vector2.ZERO, _attacker: No
 func _draw() -> void:
 	if not alive:
 		return
-	var bob := absf(sin(anim_phase)) * 2.5
 	draw_circle(Vector2(0.0, 10.0), 16.0, Color(0.0, 0.0, 0.0, 0.36))
-	draw_arc(Vector2(0.0, 6.0), 21.0, 0.0, TAU, 24, Color(accent_color.r, accent_color.g, accent_color.b, 0.55), 2.0, true)
+	draw_arc(Vector2(0.0, 6.0), 22.0, 0.0, TAU, 24, Color(accent_color.r, accent_color.g, accent_color.b, 0.65), 2.0, true)
 
-	var col := Color.WHITE if hit_flash > 0.25 else cloak_color
-	# Hobbit cloak & body
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(0.0, -14.0 - bob), Vector2(14.0, 10.0), Vector2(-14.0, 10.0)
-	]), col)
-	# Head & curly hair
-	draw_circle(Vector2(0.0, -14.0 - bob), 8.5, Color("#f2c8a2"))
-	draw_circle(Vector2(0.0, -18.0 - bob), 7.5, Color("#3a2416") if ally_id == "frodo" else Color("#8f6234"))
-	# Sting / Frying Pan gleam
-	draw_line(Vector2(10.0, -2.0 - bob), Vector2(22.0, -12.0 - bob), accent_color, 3.0, true)
+	if anim_sprite != null:
+		var dir_str := LPC.angle_to_dir(velocity.angle()) if velocity.length() > 10.0 else "down"
+		var want_a := ("walk_" if velocity.length() > 10.0 else "idle_") + dir_str
+		if current_anim_name != want_a or not anim_sprite.is_playing():
+			if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
+				current_anim_name = want_a
+				anim_sprite.play(want_a)
+		anim_sprite.modulate = Color(2.4, 2.1, 2.0, 1.0) if hit_flash > 0.2 else Color.WHITE
 
 	# Overhead Ally HP Bar
-	var bw := 42.0
-	var by := -36.0 - bob
+	var bw := 44.0
+	var by := -44.0
 	draw_rect(Rect2(-bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 7.0), Color(0.04, 0.06, 0.08, 0.88))
 	draw_rect(Rect2(-bw * 0.5, by, bw * clampf(hp / maxf(1.0, max_hp), 0.0, 1.0), 5.0), Color("#4ade80") if hp > max_hp * 0.35 else Color("#ef4444"))

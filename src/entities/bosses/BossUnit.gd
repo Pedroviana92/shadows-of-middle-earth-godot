@@ -1,5 +1,6 @@
 extends CharacterBody2D
 const RunCatalog := preload("res://src/data/RunCatalog.gd")
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
 ## All 4 Multi-Phase Bosses of Shadows of Middle-earth:
 ## Act I:   Corrupted Boromir (hunts Frodo & Sam, summons Orc/Uruk hunters, Horn of Gondor stun)
 ## Act II:  The Nazgûl (starts as 1 Ringwraith, splits into up to 3 identical Ringwraiths — only 1 is real!)
@@ -51,6 +52,8 @@ var spiral_angle: float = 0.0
 var split_count: int = 0
 var barrier_triggers: int = 0
 var ring_cooldown: float = 8.0
+var anim_sprite: AnimatedSprite2D = null
+var current_anim_name: String = ""
 
 
 func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -> void:
@@ -78,6 +81,12 @@ func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -
 	add_child(col)
 	collision_layer = 4
 	collision_mask = 1
+
+	var sheet_id := LPC.enemy_kind_to_sheet(boss_id)
+	var b_scale := 2.45 if boss_id == "sauron" else 2.15
+	anim_sprite = LPC.make_animated_sprite(sheet_id, b_scale, -boss_radius * 1.15)
+	add_child(anim_sprite)
+	current_anim_name = "idle_down"
 
 
 func _physics_process(delta: float) -> void:
@@ -367,45 +376,18 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, r + 18.0, Color(1.0, 0.72, 0.28, 0.22))
 		draw_arc(Vector2.ZERO, r + 18.0, 0.0, TAU, 36, Color("#ffe082", 0.95), 4.0, true)
 
-	var col := (Color.WHITE if hit_flash > 0.25 else body_color)
-	col.a = alpha
-	var acc := (Color.WHITE if hit_flash > 0.25 else accent_color)
-	acc.a = alpha
-
-	if boss_id == "nazgul":
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(0.0, -r * 1.35 - bob), Vector2(r * 1.05, r * 0.75), Vector2(0.0, r * 0.45), Vector2(-r * 1.05, r * 0.75)
-		]), col)
-		draw_circle(Vector2(-6.0, -r * 0.68 - bob), 3.8, Color(glow_color.r, glow_color.g, glow_color.b, alpha))
-		draw_circle(Vector2(6.0, -r * 0.68 - bob), 3.8, Color(glow_color.r, glow_color.g, glow_color.b, alpha))
-		# Crown of Nine spikes
-		draw_polyline(PackedVector2Array([Vector2(-12.0, -r * 1.1 - bob), Vector2(-6.0, -r * 1.5 - bob), Vector2(0.0, -r * 1.18 - bob), Vector2(6.0, -r * 1.5 - bob), Vector2(12.0, -r * 1.1 - bob)]), acc, 2.5, true)
-	elif boss_id == "sauron":
-		# Towering Dark Lord armored silhouette + Spiked Crown + Great Mace
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(-r * 0.9, r * 0.7), Vector2(-r * 0.75, -r * 0.95 - bob),
-			Vector2(r * 0.75, -r * 0.95 - bob), Vector2(r * 0.9, r * 0.7)
-		]), col)
-		draw_polyline(PackedVector2Array([
-			Vector2(-20.0, -r * 0.95 - bob), Vector2(-14.0, -r * 1.75 - bob), Vector2(-6.0, -r * 1.1 - bob),
-			Vector2(0.0, -r * 1.92 - bob), Vector2(6.0, -r * 1.1 - bob), Vector2(14.0, -r * 1.75 - bob), Vector2(20.0, -r * 0.95 - bob)
-		]), acc, 3.5, true)
-		# Blazing Eye of Sauron slit
-		draw_circle(Vector2(0.0, -r * 0.52 - bob), 8.0, Color(1.0, 0.35, 0.12, alpha))
-		draw_line(Vector2(0.0, -r * 0.68 - bob), Vector2(0.0, -r * 0.36 - bob), Color(0.05, 0.02, 0.02, alpha), 3.0)
-		# Great Mace
-		draw_line(Vector2(r * 0.65, -bob), Vector2(r * 0.65, -bob) + aim_dir * 62.0, acc, 6.0, true)
-	elif boss_id == "saruman":
-		# Flowing White Robes + Staff of Orthanc
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(0.0, -r * 1.2 - bob), Vector2(r * 0.95, r * 0.8), Vector2(-r * 0.95, r * 0.8)
-		]), col)
-		draw_circle(Vector2(0.0, -r * 0.88 - bob), r * 0.42, Color("#f1e4d4", alpha))
-		draw_line(Vector2(r * 0.65, r * 0.5), Vector2(r * 0.72, -r * 1.45 - bob), Color("#1e1b24", alpha), 4.5, true)
-		draw_circle(Vector2(r * 0.72, -r * 1.5 - bob), 7.5, Color(glow_color.r, glow_color.g, glow_color.b, alpha))
-	else:
-		# Corrupted Boromir (Gondor Shield + Horn + Broadsword + Ring Aura)
-		draw_circle(Vector2(0.0, -bob), r * 0.92, col)
-		draw_circle(Vector2(0.0, -r * 0.78 - bob), r * 0.48, Color("#e8c39e", alpha))
-		draw_circle(Vector2(-r * 0.78, -bob), r * 0.55, acc) # Gondor Shield
-		draw_line(Vector2(r * 0.68, -bob), Vector2(r * 0.68, -bob) + aim_dir * 52.0, Color("#f8fafc", alpha), 4.5, true)
+	if anim_sprite != null:
+		var dir_str := LPC.angle_to_dir(aim_dir.angle() if state == "windup" else (velocity.angle() if velocity.length() > 10.0 else aim_dir.angle()))
+		var want_a := "idle_" + dir_str
+		if state == "windup":
+			want_a = ("cast_" if boss_id in ["saruman", "nazgul"] else "slash_") + dir_str
+		elif velocity.length() > 10.0:
+			want_a = "walk_" + dir_str
+		if current_anim_name != want_a or not anim_sprite.is_playing():
+			if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
+				current_anim_name = want_a
+				anim_sprite.play(want_a)
+		if hit_flash > 0.22:
+			anim_sprite.modulate = Color(2.4, 2.2, 2.0, alpha)
+		else:
+			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)

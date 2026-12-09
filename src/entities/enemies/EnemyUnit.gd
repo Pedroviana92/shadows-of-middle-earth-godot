@@ -3,8 +3,13 @@ extends CharacterBody2D
 ## Features articulated animated body silhouettes, telegraph indicators, Armor & HP bars,
 ## Burn/Chill/Stun statuses, knockback wall-slams, and Mordor bullet-hell patterns.
 
+const LPC := preload("res://src/world/LPCSpriteHelper.gd")
+
 signal died(unit: Node2D, gold_drop: int, mithril_drop: int, is_miniboss: bool)
 signal damaged_event(unit: Node2D, amount: int, is_crit: bool, color: Color)
+
+var anim_sprite: AnimatedSprite2D = null
+var current_anim_name: String = ""
 
 var enemy_id: String = "orc"
 var display_name: String = "Moria Orc Raider"
@@ -91,6 +96,14 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 	add_child(col)
 	collision_layer = 4
 	collision_mask = 1
+
+	# Attach handcrafted 64x64 4-directional LPC pixel-art AnimatedSprite2D for humanoid enemies!
+	if not (visual_kind in ["warg", "crebain_swarm"]):
+		var sheet_id := LPC.enemy_kind_to_sheet(visual_kind)
+		var scl := clampf(unit_radius / 13.5, 1.45, 2.35) * (1.15 if is_miniboss else 1.0)
+		anim_sprite = LPC.make_animated_sprite(sheet_id, scl, -unit_radius * 0.95)
+		add_child(anim_sprite)
+		current_anim_name = "idle_down"
 
 
 func _physics_process(delta: float) -> void:
@@ -392,49 +405,49 @@ func _draw() -> void:
 	if is_miniboss:
 		draw_arc(Vector2(0.0, 4.0), r + 9.0, 0.0, TAU, 32, Color("#fbbf24", 0.7), 2.6, true)
 
-	var col := Color.WHITE if hit_flash > 0.25 else body_color
-	var acc := Color.WHITE if hit_flash > 0.25 else accent_color
+	# Update 4-directional LPC AnimatedSprite2D state & tint!
+	if anim_sprite != null:
+		var look_ang := aim_dir.angle() if state == "windup" else (velocity.angle() if velocity.length() > 12.0 else aim_dir.angle())
+		var dir_str := LPC.angle_to_dir(look_ang)
+		var want_a := "idle_" + dir_str
+		if state == "windup":
+			if visual_kind in ["goblin_archer", "uruk_crossbow"]:
+				want_a = "shoot_" + dir_str
+			elif visual_kind in ["dunland_pyromancer", "haradrim_sorcerer", "barrow_wight", "moria_drummer"]:
+				want_a = "cast_" + dir_str
+			else:
+				want_a = "slash_" + dir_str
+		elif velocity.length() > 14.0:
+			want_a = "walk_" + dir_str
+		if current_anim_name != want_a or not anim_sprite.is_playing():
+			if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
+				current_anim_name = want_a
+				anim_sprite.play(want_a)
+		if hit_flash > 0.2:
+			anim_sprite.modulate = Color(2.4, 2.2, 2.0, 1.0)
+		elif chill_timer > 0.0:
+			anim_sprite.modulate = Color(0.75, 0.95, 1.3, 1.0)
+		elif burn_timer > 0.0:
+			anim_sprite.modulate = Color(1.35, 0.82, 0.65, 1.0)
+		else:
+			anim_sprite.modulate = Color.WHITE
 
-	# Animated legs
-	var leg_l := Vector2(-r * 0.32, r * 0.45 + stride * 4.5)
-	var leg_r := Vector2(r * 0.32, r * 0.45 - stride * 4.5)
-	draw_line(Vector2(-r * 0.24, 0.0), leg_l, col.darkened(0.35), maxf(4.0, r * 0.24), true)
-	draw_line(Vector2(r * 0.24, 0.0), leg_r, col.darkened(0.35), maxf(4.0, r * 0.24), true)
-
-	# Sculpted silhouette per enemy family
-	if visual_kind == "warg":
-		# Four-legged Fell Warg beast
-		draw_circle(Vector2(-r * 0.3, -bob), r * 0.62, col)
-		draw_circle(Vector2(r * 0.45 * facing_x, -r * 0.2 - bob), r * 0.54, col.lightened(0.08))
-		draw_circle(Vector2(r * 0.62 * facing_x, -r * 0.32 - bob), 3.4, Color("#ef4444"))
-	elif visual_kind in ["barrow_wight", "morgul_stalker"]:
-		# Floating spectral hooded wraith
-		var robe := PackedVector2Array([
-			Vector2(0.0, -r * 1.15 - bob),
-			Vector2(r * 0.85, r * 0.6 - bob * 0.4),
-			Vector2(0.0, r * 0.35 - bob * 0.4),
-			Vector2(-r * 0.85, r * 0.6 - bob * 0.4),
-		])
-		draw_colored_polygon(robe, col)
-		draw_circle(Vector2(facing_x * 4.0, -r * 0.68 - bob), 3.6, acc)
-		draw_circle(Vector2(facing_x * -4.0, -r * 0.68 - bob), 3.6, acc)
-	elif visual_kind == "crebain_swarm":
-		# Winged dark crow flock
-		var flap := sin(anim_phase * 2.2) * 10.0
-		draw_polyline(PackedVector2Array([Vector2(-r, -bob + flap), Vector2(0.0, -bob - 6.0), Vector2(r, -bob + flap)]), col, 5.0, true)
-		draw_circle(Vector2(0.0, -bob), r * 0.45, acc)
-	else:
-		# Armored Orc / Uruk-hai / Troll / Sorcerer torso + pauldrons + helmet + weapon
-		draw_circle(Vector2(0.0, -bob), r * 0.84, col)
-		draw_circle(Vector2(-r * 0.65, -r * 0.18 - bob), r * 0.34, acc.darkened(0.2))
-		draw_circle(Vector2(r * 0.65, -r * 0.18 - bob), r * 0.34, acc.darkened(0.2))
-		# Head & Glowing Eyes
-		draw_circle(Vector2(0.0, -r * 0.72 - bob), r * 0.48, col.lightened(0.12))
-		draw_circle(Vector2(facing_x * r * 0.16, -r * 0.75 - bob), 2.8, Color("#fde047") if is_miniboss else Color("#ff5c33"))
-		# Weapon gleam in hand
-		var wep_base := Vector2(facing_x * r * 0.65, -bob)
-		var wep_tip := wep_base + aim_dir * (r * 1.15)
-		draw_line(wep_base, wep_tip, acc, 4.2 if r >= 26.0 else 3.0, true)
+	# Non-humanoid beasts (Warg / Crebain) use custom articulated silhouettes; humanoids use AnimatedSprite2D!
+	if anim_sprite == null:
+		var col := Color.WHITE if hit_flash > 0.25 else body_color
+		var acc := Color.WHITE if hit_flash > 0.25 else accent_color
+		var leg_l := Vector2(-r * 0.32, r * 0.45 + stride * 4.5)
+		var leg_r := Vector2(r * 0.32, r * 0.45 - stride * 4.5)
+		draw_line(Vector2(-r * 0.24, 0.0), leg_l, col.darkened(0.35), maxf(4.0, r * 0.24), true)
+		draw_line(Vector2(r * 0.24, 0.0), leg_r, col.darkened(0.35), maxf(4.0, r * 0.24), true)
+		if visual_kind == "warg":
+			draw_circle(Vector2(-r * 0.3, -bob), r * 0.62, col)
+			draw_circle(Vector2(r * 0.45 * facing_x, -r * 0.2 - bob), r * 0.54, col.lightened(0.08))
+			draw_circle(Vector2(r * 0.62 * facing_x, -r * 0.32 - bob), 3.4, Color("#ef4444"))
+		elif visual_kind == "crebain_swarm":
+			var flap := sin(anim_phase * 2.2) * 10.0
+			draw_polyline(PackedVector2Array([Vector2(-r, -bob + flap), Vector2(0.0, -bob - 6.0), Vector2(r, -bob + flap)]), col, 5.0, true)
+			draw_circle(Vector2(0.0, -bob), r * 0.45, acc)
 
 	# Crowned Mini-Boss crest
 	if is_miniboss:

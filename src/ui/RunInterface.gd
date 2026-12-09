@@ -21,11 +21,18 @@ var controls_lbl: Label
 var room_lbl: Label
 var resources_lbl: Label
 var hero_name_lbl: Label
+var hero_portrait: TextureRect
+var _last_portrait_hero: String = ""
 var hp_bar: ProgressBar
 var hp_lbl: Label
 var shield_lbl: Label
 var lives_lbl: Label
-var cd_lbl: Label
+var slot_atk_lbl: Label
+var slot_spec_lbl: Label
+var slot_cast_lbl: Label
+var slot_dash_lbl: Label
+var slot_ring_panel: PanelContainer
+var slot_ring_lbl: Label
 var boons_row: HFlowContainer
 var boss_box: VBoxContainer
 var allies_box: VBoxContainer
@@ -246,19 +253,36 @@ func _build_hud() -> void:
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b_v.add_child(banner_sub)
 
-	# BOTTOM-LEFT: Hero Vitals + Cooldowns + Boon Pills
+	# BOTTOM-LEFT: Hades-Style Hero Medallion Portrait + HP/Shield Bar + Ability Slot Cards + Boon Pills (mirrors original game!)
 	var bl_panel := PanelContainer.new()
 	bl_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bl_panel.offset_left = 16.0
-	bl_panel.offset_right = 430.0
-	bl_panel.offset_top = -172.0
+	bl_panel.offset_right = 540.0
+	bl_panel.offset_top = -178.0
 	bl_panel.offset_bottom = -14.0
-	bl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.13, 0.90), UITheme.COL_GOLD, 1, 10))
+	bl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.063, 0.067, 0.102, 0.93), UITheme.COL_GOLD, 2, 10))
 	hud_root.add_child(bl_panel)
 
+	var bl_h := HBoxContainer.new()
+	bl_h.add_theme_constant_override("separation", 12)
+	bl_panel.add_child(bl_h)
+
+	var med_frame := PanelContainer.new()
+	med_frame.custom_minimum_size = Vector2(74.0, 74.0)
+	med_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	med_frame.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.09, 0.10, 0.15, 0.98), Color("#f4d06f"), 2, 10, 4))
+	bl_h.add_child(med_frame)
+
+	hero_portrait = TextureRect.new()
+	hero_portrait.custom_minimum_size = Vector2(64.0, 64.0)
+	hero_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	med_frame.add_child(hero_portrait)
+
 	var bl_v := VBoxContainer.new()
+	bl_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bl_v.add_theme_constant_override("separation", 5)
-	bl_panel.add_child(bl_v)
+	bl_h.add_child(bl_v)
 
 	var top_vitals := HBoxContainer.new()
 	top_vitals.add_theme_constant_override("separation", 10)
@@ -273,14 +297,11 @@ func _build_hud() -> void:
 	hp_row.add_theme_constant_override("separation", 8)
 	bl_v.add_child(hp_row)
 	hp_bar = ProgressBar.new()
-	hp_bar.custom_minimum_size = Vector2(215.0, 18.0)
+	hp_bar.custom_minimum_size = Vector2(230.0, 18.0)
 	hp_bar.show_percentage = false
 	var sb_fill := StyleBoxFlat.new()
 	sb_fill.bg_color = Color("#dc2626")
-	sb_fill.corner_radius_top_left = 4
-	sb_fill.corner_radius_top_right = 4
-	sb_fill.corner_radius_bottom_left = 4
-	sb_fill.corner_radius_bottom_right = 4
+	sb_fill.set_corner_radius_all(4)
 	hp_bar.add_theme_stylebox_override("fill", sb_fill)
 	hp_row.add_child(hp_bar)
 	hp_lbl = UITheme.make_label("115 / 115", 13, Color.WHITE)
@@ -288,8 +309,23 @@ func _build_hud() -> void:
 	shield_lbl = UITheme.make_label("", 13, Color("#38bdf8"))
 	hp_row.add_child(shield_lbl)
 
-	cd_lbl = UITheme.make_label("RMB Special: READY  |  Q Cast: READY  |  Space Dash: READY", 12, UITheme.COL_MUTED)
-	bl_v.add_child(cd_lbl)
+	# Hades 4-5 Ability Slot Tiles (mirrors original game .ability-bar!)
+	var ab_row := HBoxContainer.new()
+	ab_row.add_theme_constant_override("separation", 6)
+	bl_v.add_child(ab_row)
+
+	slot_atk_lbl = _add_ability_slot(ab_row, "LMB", "Attack\nHold", Color("#c9a14a"))
+	slot_spec_lbl = _add_ability_slot(ab_row, "RMB", "Special\nREADY", Color("#fde047"))
+	slot_cast_lbl = _add_ability_slot(ab_row, "Q", "Cast\nREADY", Color("#7dd3fc"))
+	slot_dash_lbl = _add_ability_slot(ab_row, "SPC", "Dash\nREADY", Color("#86efac"))
+	slot_ring_panel = PanelContainer.new()
+	slot_ring_panel.visible = false
+	slot_ring_panel.custom_minimum_size = Vector2(76.0, 44.0)
+	slot_ring_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.14, 0.10, 0.04, 0.94), Color("#fbbf24"), 1, 6, 4))
+	ab_row.add_child(slot_ring_panel)
+	slot_ring_lbl = UITheme.make_label("[R] Ring\nREADY", 10, Color("#fde047"))
+	slot_ring_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	slot_ring_panel.add_child(slot_ring_lbl)
 
 	boons_row = HFlowContainer.new()
 	boons_row.add_theme_constant_override("h_separation", 4)
@@ -323,6 +359,17 @@ func _build_hud() -> void:
 	bc_vbox.add_child(interact_btn)
 
 
+func _add_ability_slot(parent: HBoxContainer, key_str: String, body_str: String, accent: Color) -> Label:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(82.0, 44.0)
+	p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.10, 0.16, 0.94), Color(accent.r, accent.g, accent.b, 0.65), 1, 6, 4))
+	parent.add_child(p)
+	var lbl := UITheme.make_label("[%s] %s" % [key_str, body_str], 10, Color("#f1f5f9"))
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(lbl)
+	return lbl
+
+
 func _build_modal_layer() -> void:
 	modal_backdrop = ColorRect.new()
 	modal_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -351,20 +398,33 @@ func _refresh_live_hud() -> void:
 	room_lbl.text = "Act %d: %s • Chamber %d/4%s" % [run_ref.act_index + 1, biome_short, run_ref.chamber_in_act, wave_str]
 	resources_lbl.text = "G: %dg   M: %d Mithril   K: %d" % [run_ref.gold, run_ref.mithril_earned, run_ref.kills]
 
+	var hid := String(hero.hero_data.get("id", "aragorn"))
+	if _last_portrait_hero != hid and hero_portrait != null:
+		_last_portrait_hero = hid
+		var sp_path := String(hero.hero_data.get("sprite", ""))
+		if ResourceLoader.exists(sp_path):
+			hero_portrait.texture = load(sp_path)
+
 	hero_name_lbl.text = "%s • %s" % [String(hero.hero_data["name"]), String(hero.weapon_data["short_name"])]
 	lives_lbl.text = "*".repeat(maxi(0, hero.death_defiances))
 	hp_bar.max_value = maxf(1.0, float(hero.max_hp))
 	hp_bar.value = float(hero.hp)
-	hp_lbl.text = "%d / %d" % [hero.hp, hero.max_hp]
-	shield_lbl.text = ("[#] +%d" % hero.shield) if hero.shield > 0 else ""
+	hp_lbl.text = "%d / %d" % [int(hero.hp), int(hero.max_hp)]
+	shield_lbl.text = ("[#] +%d" % int(hero.shield)) if hero.shield > 0 else ""
 
 	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
 	var ca_txt := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
 	var da_txt := "READY" if hero.dash_cd <= 0.0 else "%.1fs" % hero.dash_cd
-	var ring_txt := ""
-	if bool(SaveManager.current_save.get("one_ring_unlocked", false)) and bool(SaveManager.current_save.get("equip_one_ring", false)):
-		ring_txt = "  |  R Ring: %s" % ("ON" if hero.ring_active else ("READY" if hero.ring_cd <= 0.0 else "%.0fs" % hero.ring_cd))
-	cd_lbl.text = "RMB Special: %s  |  Q Cast: %s  |  Space Dash: %s%s" % [sp_txt, ca_txt, da_txt, ring_txt]
+	slot_spec_lbl.text = "[RMB] Spec\n%s" % sp_txt
+	slot_spec_lbl.add_theme_color_override("font_color", Color("#fde047") if hero.special_cd <= 0.0 else Color("#94a3b8"))
+	slot_cast_lbl.text = "[Q] Cast\n%s" % ca_txt
+	slot_cast_lbl.add_theme_color_override("font_color", Color("#7dd3fc") if hero.cast_cd <= 0.0 else Color("#94a3b8"))
+	slot_dash_lbl.text = "[SPC] Dash\n%s" % da_txt
+	slot_dash_lbl.add_theme_color_override("font_color", Color("#86efac") if hero.dash_cd <= 0.0 else Color("#94a3b8"))
+	var ring_on := bool(SaveManager.current_save.get("one_ring_unlocked", false)) and bool(SaveManager.current_save.get("equip_one_ring", false))
+	slot_ring_panel.visible = ring_on
+	if ring_on:
+		slot_ring_lbl.text = "[R] Ring\n%s" % ("ACTIVE" if hero.ring_active else ("READY" if hero.ring_cd <= 0.0 else "%.0fs" % hero.ring_cd))
 
 	# Rebuild Boon Pills cleanly only when count changes
 	if boons_row.get_child_count() != run_ref.active_boons.size():
@@ -498,8 +558,8 @@ func _make_vitals_strip() -> Label:
 	if run_ref == null or not is_instance_valid(run_ref.hero):
 		return UITheme.make_label("", 12, UITheme.COL_TEXT)
 	var h: Node = run_ref.hero
-	var lbl := UITheme.make_label("HP HP: %d/%d   [#] Shield: %d   * Lives: %d   G: Gold: %dg   M: Mithril: %d" % [
-		h.hp, h.max_hp, h.shield, h.death_defiances, run_ref.gold, run_ref.mithril_earned
+	var lbl := UITheme.make_label("HP: %d/%d   [#] Shield: %d   * Lives: %d   G: Gold: %dg   M: Mithril: %d" % [
+		int(h.hp), int(h.max_hp), int(h.shield), int(h.death_defiances), run_ref.gold, run_ref.mithril_earned
 	], 13, UITheme.COL_GOLD_BRIGHT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return lbl

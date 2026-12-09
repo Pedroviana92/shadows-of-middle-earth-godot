@@ -8,12 +8,15 @@ const COL_MUTED := Color("#94a3b8")
 const COL_MITHRIL := Color("#7dd3fc")
 
 
-static func make_panel(bg: Color = Color(0.06, 0.075, 0.125, 0.94), border: Color = Color("#c9a14a", 0.65), radius: int = 8, pad: int = 12) -> StyleBoxFlat:
+static func make_panel(bg: Color = Color(0.063, 0.067, 0.102, 0.95), border: Color = Color("#c9a14a", 0.72), radius: int = 10, pad: int = 12) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(radius)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	sb.shadow_size = 8
+	sb.shadow_offset = Vector2(0.0, 3.0)
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
 	sb.content_margin_top = pad
