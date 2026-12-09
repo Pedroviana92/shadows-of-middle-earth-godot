@@ -76,7 +76,7 @@ class MinimapView extends Control:
 		var hw: float = maxf(1.0, run_node.arena_half.x)
 		var hh: float = maxf(1.0, run_node.arena_half.y)
 		for d in run_node.doors:
-			draw_circle(_map_pt(d["pos"], hw, hh), 4.0, d.get("color", Color("#fbbf24")))
+			draw_circle(_map_pt(d["pos"], hw, hh), 4.0, Color("#cbd5e1"))
 		for c in run_node.caches:
 			if not bool(c["opened"]):
 				var cp: Vector2 = c["pos"]
@@ -112,6 +112,7 @@ func _ready() -> void:
 	GameEvents.celebration_requested.connect(_on_celebration)
 	GameEvents.toast_requested.connect(_on_toast)
 	GameEvents.boon_draft_requested.connect(open_boon_modal)
+	GameEvents.cast_power_offered.connect(open_power_swap_modal)
 	GameEvents.hobbit_camp_requested.connect(open_hobbit_modal)
 	GameEvents.shire_shop_requested.connect(open_shop_modal)
 	GameEvents.run_pause_toggled.connect(_on_pause_toggled)
@@ -172,13 +173,93 @@ func _build_hud() -> void:
 	flash_rect.visible = false
 	hud_root.add_child(flash_rect)
 
-	# TOP-LEFT: Compact Adaptive Controls Pill
-	var ctrl_panel := PanelContainer.new()
-	ctrl_panel.position = Vector2(16.0, 14.0)
-	ctrl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.13, 0.84), Color("#475569"), 1, 8))
-	hud_root.add_child(ctrl_panel)
-	controls_lbl = UITheme.make_label("", 12, UITheme.COL_TEXT)
-	ctrl_panel.add_child(controls_lbl)
+	# TOP-LEFT: Compact Hero Medallion + Vitals Strip + Slim Vertical Left-Edge Skill Column!
+	var tl_vbox := VBoxContainer.new()
+	tl_vbox.position = Vector2(12.0, 12.0)
+	tl_vbox.add_theme_constant_override("separation", 6)
+	tl_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(tl_vbox)
+
+	var vitals_panel := PanelContainer.new()
+	vitals_panel.custom_minimum_size = Vector2(252.0, 56.0)
+	vitals_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.055, 0.065, 0.10, 0.88), UITheme.COL_GOLD, 1, 8, 6))
+	tl_vbox.add_child(vitals_panel)
+
+	var vh := HBoxContainer.new()
+	vh.add_theme_constant_override("separation", 8)
+	vitals_panel.add_child(vh)
+
+	var med_frame := PanelContainer.new()
+	med_frame.custom_minimum_size = Vector2(44.0, 44.0)
+	med_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	med_frame.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.09, 0.10, 0.15, 0.96), Color("#f4d06f"), 1, 8, 2))
+	vh.add_child(med_frame)
+
+	hero_portrait = TextureRect.new()
+	hero_portrait.custom_minimum_size = Vector2(38.0, 38.0)
+	hero_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	med_frame.add_child(hero_portrait)
+
+	var vv := VBoxContainer.new()
+	vv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vv.add_theme_constant_override("separation", 3)
+	vh.add_child(vv)
+
+	var top_vitals := HBoxContainer.new()
+	top_vitals.add_theme_constant_override("separation", 6)
+	vv.add_child(top_vitals)
+	hero_name_lbl = UITheme.make_label("Aragorn • Longsword", 11.5, UITheme.COL_GOLD_BRIGHT)
+	hero_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_vitals.add_child(hero_name_lbl)
+	lives_lbl = UITheme.make_label("", 11, Color("#fbbf24"))
+	top_vitals.add_child(lives_lbl)
+
+	var hp_wrap := Control.new()
+	hp_wrap.custom_minimum_size = Vector2(182.0, 16.0)
+	vv.add_child(hp_wrap)
+	hp_bar = ProgressBar.new()
+	hp_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_bar.show_percentage = false
+	var sb_fill := StyleBoxFlat.new()
+	sb_fill.bg_color = Color("#dc2626")
+	sb_fill.set_corner_radius_all(3)
+	hp_bar.add_theme_stylebox_override("fill", sb_fill)
+	hp_wrap.add_child(hp_bar)
+	var hp_overlay := HBoxContainer.new()
+	hp_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hp_overlay.alignment = BoxContainer.ALIGNMENT_CENTER
+	hp_overlay.add_theme_constant_override("separation", 6)
+	hp_wrap.add_child(hp_overlay)
+	hp_lbl = UITheme.make_label("115 / 115", 10.5, Color.WHITE)
+	hp_overlay.add_child(hp_lbl)
+	shield_lbl = UITheme.make_label("", 10.5, Color("#bae6fd"))
+	hp_overlay.add_child(shield_lbl)
+
+	# Slim Vertical Skill Column along Left Edge (compact, zero screen clutter!)
+	var ab_col := VBoxContainer.new()
+	ab_col.add_theme_constant_override("separation", 5)
+	ab_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tl_vbox.add_child(ab_col)
+
+	slot_atk_lbl = _add_ability_slot(ab_col, "LMB", "Attack", Color("#c9a14a"))
+	slot_spec_lbl = _add_ability_slot(ab_col, "RMB", "Special\nREADY", Color("#fde047"))
+	slot_cast_lbl = _add_ability_slot(ab_col, "Q", "Power\nEmpty", Color("#7dd3fc"))
+	slot_dash_lbl = _add_ability_slot(ab_col, "SPC", "Dash\nREADY", Color("#86efac"))
+
+	slot_ring_panel = PanelContainer.new()
+	slot_ring_panel.visible = false
+	slot_ring_panel.custom_minimum_size = Vector2(92.0, 38.0)
+	slot_ring_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	slot_ring_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.14, 0.10, 0.04, 0.90), Color("#fbbf24"), 1, 6, 4))
+	ab_col.add_child(slot_ring_panel)
+	slot_ring_lbl = UITheme.make_label("[R] Ring\nREADY", 9.5, Color("#fde047"))
+	slot_ring_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	slot_ring_panel.add_child(slot_ring_lbl)
+
+	# Tiny Controls Micro-Hint below Vertical Skills
+	controls_lbl = UITheme.make_label("", 9.5, Color("#94a3b8", 0.85))
+	tl_vbox.add_child(controls_lbl)
 	_refresh_controls_text()
 
 	# TOP-RIGHT: Act / Chamber + Gold / Mithril + Quick Buttons + Live Minimap
@@ -315,84 +396,16 @@ func _build_hud() -> void:
 	cel_rewards.add_theme_constant_override("separation", 8)
 	cv.add_child(cel_rewards)
 
-	# BOTTOM-LEFT: Hades-Style Hero Medallion Portrait + HP/Shield Bar + Ability Slot Cards + Boon Pills (mirrors original game!)
-	var bl_panel := PanelContainer.new()
-	bl_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bl_panel.offset_left = 16.0
-	bl_panel.offset_right = 540.0
-	bl_panel.offset_top = -178.0
-	bl_panel.offset_bottom = -14.0
-	bl_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.063, 0.067, 0.102, 0.93), UITheme.COL_GOLD, 2, 10))
-	hud_root.add_child(bl_panel)
-
-	var bl_h := HBoxContainer.new()
-	bl_h.add_theme_constant_override("separation", 12)
-	bl_panel.add_child(bl_h)
-
-	var med_frame := PanelContainer.new()
-	med_frame.custom_minimum_size = Vector2(74.0, 74.0)
-	med_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	med_frame.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.09, 0.10, 0.15, 0.98), Color("#f4d06f"), 2, 10, 4))
-	bl_h.add_child(med_frame)
-
-	hero_portrait = TextureRect.new()
-	hero_portrait.custom_minimum_size = Vector2(64.0, 64.0)
-	hero_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	hero_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	med_frame.add_child(hero_portrait)
-
-	var bl_v := VBoxContainer.new()
-	bl_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bl_v.add_theme_constant_override("separation", 5)
-	bl_h.add_child(bl_v)
-
-	var top_vitals := HBoxContainer.new()
-	top_vitals.add_theme_constant_override("separation", 10)
-	bl_v.add_child(top_vitals)
-	hero_name_lbl = UITheme.make_label("Aragorn • Longsword", 14, UITheme.COL_GOLD_BRIGHT)
-	hero_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_vitals.add_child(hero_name_lbl)
-	lives_lbl = UITheme.make_label("", 13, Color("#fbbf24"))
-	top_vitals.add_child(lives_lbl)
-
-	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 8)
-	bl_v.add_child(hp_row)
-	hp_bar = ProgressBar.new()
-	hp_bar.custom_minimum_size = Vector2(230.0, 18.0)
-	hp_bar.show_percentage = false
-	var sb_fill := StyleBoxFlat.new()
-	sb_fill.bg_color = Color("#dc2626")
-	sb_fill.set_corner_radius_all(4)
-	hp_bar.add_theme_stylebox_override("fill", sb_fill)
-	hp_row.add_child(hp_bar)
-	hp_lbl = UITheme.make_label("115 / 115", 13, Color.WHITE)
-	hp_row.add_child(hp_lbl)
-	shield_lbl = UITheme.make_label("", 13, Color("#38bdf8"))
-	hp_row.add_child(shield_lbl)
-
-	# Hades 4-5 Ability Slot Tiles (mirrors original game .ability-bar!)
-	var ab_row := HBoxContainer.new()
-	ab_row.add_theme_constant_override("separation", 6)
-	bl_v.add_child(ab_row)
-
-	slot_atk_lbl = _add_ability_slot(ab_row, "LMB", "Attack\nHold", Color("#c9a14a"))
-	slot_spec_lbl = _add_ability_slot(ab_row, "RMB", "Special\nREADY", Color("#fde047"))
-	slot_cast_lbl = _add_ability_slot(ab_row, "Q", "Cast\nREADY", Color("#7dd3fc"))
-	slot_dash_lbl = _add_ability_slot(ab_row, "SPC", "Dash\nREADY", Color("#86efac"))
-	slot_ring_panel = PanelContainer.new()
-	slot_ring_panel.visible = false
-	slot_ring_panel.custom_minimum_size = Vector2(76.0, 44.0)
-	slot_ring_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.14, 0.10, 0.04, 0.94), Color("#fbbf24"), 1, 6, 4))
-	ab_row.add_child(slot_ring_panel)
-	slot_ring_lbl = UITheme.make_label("[R] Ring\nREADY", 10, Color("#fde047"))
-	slot_ring_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	slot_ring_panel.add_child(slot_ring_lbl)
-
+	# BOTTOM-LEFT: Minimal Boon Pills Strip (hover/click opens Build Inspector, zero clutter!)
 	boons_row = HFlowContainer.new()
+	boons_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	boons_row.offset_left = 12.0
+	boons_row.offset_right = 460.0
+	boons_row.offset_top = -38.0
+	boons_row.offset_bottom = -8.0
 	boons_row.add_theme_constant_override("h_separation", 4)
 	boons_row.add_theme_constant_override("v_separation", 4)
-	bl_v.add_child(boons_row)
+	hud_root.add_child(boons_row)
 
 	# BOTTOM-CENTER: Contextual Interact Button + Toast
 	var bc_vbox := VBoxContainer.new()
@@ -421,12 +434,13 @@ func _build_hud() -> void:
 	bc_vbox.add_child(interact_btn)
 
 
-func _add_ability_slot(parent: HBoxContainer, key_str: String, body_str: String, accent: Color) -> Label:
+func _add_ability_slot(parent: BoxContainer, key_str: String, body_str: String, accent: Color) -> Label:
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(82.0, 44.0)
-	p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.10, 0.16, 0.94), Color(accent.r, accent.g, accent.b, 0.65), 1, 6, 4))
+	p.custom_minimum_size = Vector2(92.0, 38.0)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	p.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.08, 0.13, 0.86), Color(accent.r, accent.g, accent.b, 0.65), 1, 6, 4))
 	parent.add_child(p)
-	var lbl := UITheme.make_label("[%s] %s" % [key_str, body_str], 10, Color("#f1f5f9"))
+	var lbl := UITheme.make_label("[%s] %s" % [key_str, body_str], 9.5, Color("#f1f5f9"))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(lbl)
 	return lbl
@@ -446,9 +460,7 @@ func _build_modal_layer() -> void:
 
 func _refresh_controls_text() -> void:
 	var s := InputDeviceManager.get_scheme()
-	controls_lbl.text = "%s Move • %s Attack (Hold)\n%s Spec • %s Cast • %s Dash • %s Use" % [
-		s["move"], s["attack"], s["special"], s["cast"], s["dash"], s["interact"]
-	]
+	controls_lbl.text = "%s Move • %s Use" % [s["move"], s["interact"]]
 
 
 func _refresh_live_hud() -> void:
@@ -475,12 +487,19 @@ func _refresh_live_hud() -> void:
 	shield_lbl.text = ("[#] +%d" % int(hero.shield)) if hero.shield > 0 else ""
 
 	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
-	var ca_txt := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
 	var da_txt := "READY" if hero.dash_cd <= 0.0 else "%.1fs" % hero.dash_cd
 	slot_spec_lbl.text = "[RMB] Spec\n%s" % sp_txt
 	slot_spec_lbl.add_theme_color_override("font_color", Color("#fde047") if hero.special_cd <= 0.0 else Color("#94a3b8"))
-	slot_cast_lbl.text = "[Q] Cast\n%s" % ca_txt
-	slot_cast_lbl.add_theme_color_override("font_color", Color("#7dd3fc") if hero.cast_cd <= 0.0 else Color("#94a3b8"))
+	var eq_pow: Dictionary = hero.equipped_cast_power
+	if eq_pow.is_empty():
+		slot_cast_lbl.text = "[Q] Power\nFind in Room"
+		slot_cast_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	else:
+		var p_short := String(eq_pow.get("short_name", "Power"))
+		var p_cd := "READY" if hero.cast_cd <= 0.0 else "%.1fs" % hero.cast_cd
+		var p_col: Color = eq_pow.get("color", Color("#7dd3fc"))
+		slot_cast_lbl.text = "[Q] %s\n%s" % [p_short, p_cd]
+		slot_cast_lbl.add_theme_color_override("font_color", p_col if hero.cast_cd <= 0.0 else Color("#94a3b8"))
 	slot_dash_lbl.text = "[SPC] Dash\n%s" % da_txt
 	slot_dash_lbl.add_theme_color_override("font_color", Color("#86efac") if hero.dash_cd <= 0.0 else Color("#94a3b8"))
 	var ring_on := bool(SaveManager.current_save.get("one_ring_unlocked", false)) and bool(SaveManager.current_save.get("equip_one_ring", false))
@@ -656,56 +675,117 @@ func _make_vitals_strip() -> Label:
 
 
 # ==============================================================================
-# 1. VALAR BOON DRAFT MODAL
+# 1. VALAR BOON DRAFT MODAL — ILLUMINATED LOTR PARCHMENT SCROLLS + TOLKIEN FONT
 # ==============================================================================
 func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 	var gcol: Color = giver.get("color", UITheme.COL_GOLD)
-	var root := _make_modal_frame(
-		"boon",
-		"%s  %s" % [String(giver.get("icon", "*")), String(giver.get("name", "Blessing of the Valar"))],
-		String(giver.get("title", "Choose one blessing to empower your Fellowship run")),
-		gcol,
-		920.0
-	)
+	_clear_modal()
+	current_modal_kind = "boon"
+	modal_backdrop.visible = true
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(1030.0, 0.0)
+	frame.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.055, 0.09, 0.96), gcol, 2, 12, 16))
+	modal_holder.add_child(frame)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+	frame.add_child(root)
+
+	var hero_tag := ""
+	var spec_name := "SIGNATURE SPECIAL"
+	if run_ref != null and is_instance_valid(run_ref.hero):
+		hero_tag = " • TAILORED FOR %s (%s)" % [String(run_ref.hero.hero_data["name"]).to_upper(), String(run_ref.hero.weapon_data["short_name"]).to_upper()]
+		spec_name = String(run_ref.hero.special_data.get("name", "SIGNATURE SPECIAL")).to_upper()
+
+	var eb := UITheme.make_label("%s%s" % [String(giver.get("title", "BLESSING OF THE VALAR")).to_upper(), hero_tag], 11, gcol)
+	eb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(eb)
+
+	var hdr := UITheme.make_tolkien_label("%s  %s" % [String(giver.get("icon", "*")), String(giver.get("name", "Blessing of the Valar"))], 24, UITheme.COL_GOLD_BRIGHT, true)
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(hdr)
+
 	root.add_child(_make_vitals_strip())
 
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 12)
-	cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(cards)
+	var scrolls_row := HBoxContainer.new()
+	scrolls_row.add_theme_constant_override("separation", 16)
+	scrolls_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(scrolls_row)
 
 	for ch in choices:
 		var rarity: Dictionary = ch.get("rarity", {})
-		var rcol: Color = rarity.get("color", Color("#cbd5e1"))
-		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(280.0, 310.0)
-		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.12, 0.19, 0.96), rcol, 2, 10))
-		cards.add_child(card)
+		var rcol: Color = rarity.get("color", Color("#b45309"))
+		var kind_s: String = String(ch.get("kind", "boon"))
+		var is_upg: bool = bool(ch.get("is_upgrade", false))
 
-		var cv := VBoxContainer.new()
-		cv.add_theme_constant_override("separation", 6)
-		card.add_child(cv)
+		var banner_bg := Color("#6b4423")
+		var banner_txt := "* NEW SKILL (Lv.1 / %d)" % int(ch.get("max_rank", 3))
+		if kind_s == "cast_power":
+			banner_bg = Color("#1d4ed8")
+			banner_txt = "[Q] CAST POWER • %s" % ("UPGRADE Lv.%d -> Lv.%d" % [int(ch["current_rank"]), int(ch["next_rank"])] if is_upg else "NEW MIDDLE-EARTH POWER")
+		elif kind_s == "special_evolution":
+			banner_bg = Color("#9d174d")
+			banner_txt = "* SPECIAL EVOLUTION • EVOLVES %s" % spec_name
+		elif kind_s == "weapon_moveset":
+			banner_bg = Color("#92400e")
+			banner_txt = "[+] WEAPON MOVESET TRANSFORMATION"
+		elif is_upg:
+			banner_bg = Color("#15803d")
+			banner_txt = "^ UPGRADE SKILL: Lv.%d -> Lv.%d" % [int(ch["current_rank"]), int(ch["next_rank"])]
 
-		var tag_txt := "%s • %s" % [String(rarity.get("name", "Common")).to_upper(), String(ch.get("slot", "Skill"))]
-		if bool(ch.get("is_upgrade", false)):
-			tag_txt += " • UPGRADE Lv.%d -> %d" % [int(ch["current_rank"]), int(ch["next_rank"])]
-		cv.add_child(UITheme.make_label(tag_txt, 11, rcol))
-		cv.add_child(UITheme.make_label(String(ch["name"]), 16, UITheme.COL_GOLD_BRIGHT))
+		var scroll_pack := UITheme.make_parchment_scroll(rcol, 314.0, 345.0)
+		scrolls_row.add_child(scroll_pack["root"])
+		var cv: VBoxContainer = scroll_pack["body"]
 
-		var desc := UITheme.make_label(String(ch.get("desc", "")), 12, UITheme.COL_TEXT)
+		# Top Wax-Seal Type Banner Ribbon (matches first game's skill-banner hierarchy!)
+		var ban_p := PanelContainer.new()
+		ban_p.add_theme_stylebox_override("panel", UITheme.make_panel_style(banner_bg, Color("#d4af37"), 1, 4, 5))
+		cv.add_child(ban_p)
+		var ban_l := UITheme.make_label(banner_txt, 10, Color("#fefce8"))
+		ban_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ban_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ban_p.add_child(ban_l)
+
+		# Rarity Wax Seal + Slot Row
+		var rar_lbl := UITheme.make_tolkien_label("%s  •  %s" % [String(rarity.get("name", "Common")).to_upper(), String(ch.get("slot", "Blessing"))], 10.5, Color("#7c2d12") if kind_s == "special_evolution" else Color("#5c3a14"), false)
+		rar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(rar_lbl)
+
+		# Tolkien Uncial Scroll Title
+		var name_lbl := UITheme.make_tolkien_label(String(ch["name"]), 17, UITheme.COL_INK, true)
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(name_lbl)
+
+		# Antique Ink Divider
+		var sep := ColorRect.new()
+		sep.custom_minimum_size = Vector2(0.0, 1.5)
+		sep.color = Color("#9a723b", 0.65)
+		cv.add_child(sep)
+
+		var desc := UITheme.make_label(String(ch.get("desc", "")), 11.5, UITheme.COL_INK_MUTED)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cv.add_child(desc)
 
-		# Exact Current -> Next stat rows!
-		for row in ch.get("stat_rows", []):
-			var r_lbl := UITheme.make_label("• %s: %s -> %s (%s)" % [
-				String(row["label"]), String(row["curr"]), String(row["next"]), String(row["delta"])
-			], 12, Color("#86efac"))
-			r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cv.add_child(r_lbl)
+		# Exact Current -> Next Stat Breakdown Box (sepia inset box)
+		var stat_rows: Array = ch.get("stat_rows", [])
+		if not stat_rows.is_empty():
+			var sbox := PanelContainer.new()
+			sbox.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color("#e5d2a4"), Color("#a67c3d"), 1, 5, 6))
+			cv.add_child(sbox)
+			var sv := VBoxContainer.new()
+			sv.add_theme_constant_override("separation", 3)
+			sbox.add_child(sv)
+			for row in stat_rows:
+				var curr_s := String(row["curr"])
+				var row_txt := "• %s: %s -> %s (%s)" % [String(row["label"]), curr_s, String(row["next"]), String(row["delta"])] if curr_s != "None" else "• %s: %s (%s)" % [String(row["label"]), String(row["next"]), String(row["delta"])]
+				var r_lbl := UITheme.make_label(row_txt, 11, Color("#14532d"))
+				r_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				sv.add_child(r_lbl)
 
 		if not String(ch.get("replaces", "")).is_empty():
-			var rep := UITheme.make_label("(!) Replaces active: %s" % String(ch["replaces"]), 11, Color("#fb923c"))
+			var rep := UITheme.make_label("(!) Replaces active: %s" % String(ch["replaces"]), 10.5, Color("#9a3412"))
 			rep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			cv.add_child(rep)
 
@@ -713,8 +793,9 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		cv.add_child(spacer)
 
-		var pick_btn := UITheme.make_button("Accept Blessing", true, rcol)
-		pick_btn.custom_minimum_size = Vector2(0.0, 38.0)
+		var pick_btn := UITheme.make_button("Inscribe Blessing" if kind_s != "cast_power" else "Claim Middle-earth Power", true, rcol)
+		UITheme.apply_display_font(pick_btn, false)
+		pick_btn.custom_minimum_size = Vector2(0.0, 36.0)
 		var captured_choice: Dictionary = ch
 		pick_btn.pressed.connect(func():
 			_clear_modal()
@@ -722,6 +803,131 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 				run_ref.apply_selected_boon(captured_choice)
 		)
 		cv.add_child(pick_btn)
+
+	# Bottom Active Exclusive Slots Summary (matches first game!)
+	if run_ref != null and is_instance_valid(run_ref.hero):
+		var wm := String(run_ref.hero.mods.get("weapon_moveset", ""))
+		var sm := String(run_ref.hero.mods.get("special_moveset", ""))
+		var cp := String(run_ref.hero.equipped_cast_power.get("name", ""))
+		var slot_bar := UITheme.make_label("ACTIVE SLOTS  |  Moveset: %s   •   Special Evo: %s   •   Cast Power (Q): %s" % [
+			wm.to_upper() if not wm.is_empty() else "Base",
+			sm.to_upper() if not sm.is_empty() else "Base",
+			cp if not cp.is_empty() else "Empty",
+		], 11.5, UITheme.COL_MUTED)
+		slot_bar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root.add_child(slot_bar)
+
+
+# ==============================================================================
+# 1B. MIDDLE-EARTH CAST POWER DISCOVERY — KEEP OR REPLACE SCROLL MODAL
+# ==============================================================================
+func open_power_swap_modal(new_power: Dictionary, current_power: Dictionary, source_label: String) -> void:
+	var pcol: Color = new_power.get("color", Color("#7dd3fc"))
+	_clear_modal()
+	current_modal_kind = "power_swap"
+	modal_backdrop.visible = true
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(820.0, 0.0)
+	frame.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.06, 0.11, 0.97), pcol, 2, 12, 18))
+	modal_holder.add_child(frame)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+	frame.add_child(root)
+
+	var eb := UITheme.make_label("%s  •  MIDDLE-EARTH CAST POWER (PRESS Q TO UNLEASH)" % source_label, 11, pcol)
+	eb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(eb)
+
+	var same_id: bool = (not current_power.is_empty()) and String(current_power.get("id", "")) == String(new_power.get("id", ""))
+	var ttl_str := "Empower Your Relic Power!" if same_id else ("A Middle-earth Power Awaits!" if current_power.is_empty() else "Keep Current Power or Equip New Power?")
+	var ttl := UITheme.make_tolkien_label(ttl_str, 23, UITheme.COL_GOLD_BRIGHT, true)
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(ttl)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	root.add_child(row)
+
+	# LEFT SCROLL: Current Equipped Power
+	var cur_scroll := UITheme.make_parchment_scroll(Color("#94a3b8"), 355.0, 200.0)
+	row.add_child(cur_scroll["root"])
+	var lv: VBoxContainer = cur_scroll["body"]
+	var l_ban := PanelContainer.new()
+	l_ban.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color("#334155"), Color("#94a3b8"), 1, 4, 5))
+	lv.add_child(l_ban)
+	var l_bl := UITheme.make_label("CURRENTLY EQUIPPED [Q]", 10.5, Color("#f8fafc"))
+	l_bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l_ban.add_child(l_bl)
+	if current_power.is_empty():
+		var empty_t := UITheme.make_tolkien_label("Empty Power Slot", 17, UITheme.COL_INK_MUTED, true)
+		empty_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lv.add_child(empty_t)
+		var empty_d := UITheme.make_label("You have not claimed a Middle-earth Cast Power yet. Equip the newly discovered power on the right to unleash it with [Q]!", 12, UITheme.COL_INK_MUTED)
+		empty_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lv.add_child(empty_d)
+	else:
+		var c_nm := UITheme.make_tolkien_label("%s %s (Lv.%d)" % [String(current_power.get("icon", "[Q]")), String(current_power["name"]), int(current_power.get("rank", 1))], 16, UITheme.COL_INK, true)
+		c_nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		c_nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lv.add_child(c_nm)
+		var c_ep := UITheme.make_label("%s  •  Cooldown: %.1fs" % [String(current_power.get("epithet", "")), float(current_power.get("cd", 12.0))], 10.5, Color("#5c3a14"))
+		c_ep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		c_ep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lv.add_child(c_ep)
+		var c_d := UITheme.make_label(String(current_power.get("desc", "")), 11.5, UITheme.COL_INK_MUTED)
+		c_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lv.add_child(c_d)
+
+	# RIGHT SCROLL: Newly Found Middle-earth Power
+	var new_scroll := UITheme.make_parchment_scroll(pcol, 355.0, 200.0)
+	row.add_child(new_scroll["root"])
+	var rv: VBoxContainer = new_scroll["body"]
+	var r_ban := PanelContainer.new()
+	r_ban.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color("#1d4ed8") if not same_id else Color("#15803d"), Color("#fde047"), 1, 4, 5))
+	rv.add_child(r_ban)
+	var r_bl := UITheme.make_label("UPGRADE TO Lv.%d (+28%% POWER)" % mini(3, int(current_power.get("rank", 1)) + 1) if same_id else "NEWLY DISCOVERED POWER [Q]", 10.5, Color("#fefce8"))
+	r_bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r_ban.add_child(r_bl)
+	var n_nm := UITheme.make_tolkien_label("%s %s" % [String(new_power.get("icon", "[Q]")), String(new_power["name"])], 16, UITheme.COL_INK, true)
+	n_nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n_nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(n_nm)
+	var n_ep := UITheme.make_label("%s  •  Cooldown: %.1fs" % [String(new_power.get("epithet", "")), float(new_power.get("cd", 12.0))], 10.5, Color("#1e3a8a"))
+	n_ep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n_ep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(n_ep)
+	var n_d := UITheme.make_label(String(new_power.get("desc", "")), 11.5, UITheme.COL_INK)
+	n_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(n_d)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
+	root.add_child(btn_row)
+
+	var keep_btn := UITheme.make_button("Keep Current Power" if not current_power.is_empty() else "Leave Behind", false, Color("#94a3b8"))
+	keep_btn.custom_minimum_size = Vector2(220.0, 42.0)
+	keep_btn.pressed.connect(func():
+		_clear_modal()
+		if run_ref != null:
+			run_ref.resolve_cast_power_choice(false, {})
+	)
+	btn_row.add_child(keep_btn)
+
+	var equip_lbl := "Empower to Lv.%d" % mini(3, int(current_power.get("rank", 1)) + 1) if same_id else ("Equip %s [Q]" % String(new_power["short_name"]))
+	var equip_btn := UITheme.make_button(equip_lbl, true, pcol)
+	UITheme.apply_display_font(equip_btn, false)
+	equip_btn.custom_minimum_size = Vector2(260.0, 42.0)
+	var cap_pow: Dictionary = new_power.duplicate(true)
+	equip_btn.pressed.connect(func():
+		_clear_modal()
+		if run_ref != null:
+			run_ref.resolve_cast_power_choice(true, cap_pow)
+	)
+	btn_row.add_child(equip_btn)
 
 
 # ==============================================================================
@@ -887,7 +1093,8 @@ func open_pause_build_modal() -> void:
 	var sp_v := VBoxContainer.new()
 	sp_panel.add_child(sp_v)
 	sp_v.add_child(UITheme.make_label("* Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 13, UITheme.COL_GOLD_BRIGHT))
-	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n* Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n[+] Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
+	var pow_txt := "None equipped yet (search rooms or slay Mini-Bosses)" if h.equipped_cast_power.is_empty() else "%s (Lv.%d, %.1fs CD) — %s" % [String(h.equipped_cast_power["name"]), int(h.equipped_cast_power.get("rank", 1)), float(h.equipped_cast_power.get("cd", 12.0)), String(h.equipped_cast_power.get("summary", ""))]
+	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n* Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n[+] Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else "") + ("\n[Q] Cast Power: %s" % pow_txt), 11.5, UITheme.COL_TEXT)
 	sp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sp_v.add_child(sp_desc)
 

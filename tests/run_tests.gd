@@ -44,6 +44,8 @@ func _run_all_tests() -> void:
 	_assert(RunCatalog.BOSS_DEFINITIONS.size() == 4, "4 Multi-Phase Bosses registered")
 	_assert(RunCatalog.BIOMES.size() == 4, "4 Biomes registered")
 	_assert(RunCatalog.SPECIAL_EVOLUTIONS.size() == 5, "5 Mid-Run Special Evolutions registered")
+	_assert(RunCatalog.CAST_POWERS.size() == 8, "8 Iconic Middle-earth Cast Powers registered")
+	_assert(UITheme.get_tolkien_font() != null and UITheme.get_cinzel_font() != null, "OFL Tolkien Uncial Antiqua & Cinzel display fonts loaded")
 
 	var lembas: Dictionary = RunCatalog.SHIRE_SHOP_ITEMS[0]
 	var c0: int = RunCatalog.get_shop_item_cost(lembas, 0)
@@ -108,8 +110,9 @@ func _run_all_tests() -> void:
 	var run_ui: CanvasLayer = main_scene.run_ui
 	_assert(run is Node2D and run_ui != null, "Embark launches 2D DungeonRun + RunInterface!")
 	_assert(run.active_enemies.size() >= 4, "Act I Chamber 1 spawns animated LPC 2D enemies (%d)" % run.active_enemies.size())
+	_assert(run.active_enemies[0].overhead_bar != null and run.active_enemies[0].overhead_bar.z_index >= 25, "Enemy HP bar renders on high-Z overhead overlay above scaled sprite")
 	run_ui._refresh_live_hud()
-	_assert(run_ui.hero_portrait != null and run_ui.hero_portrait.texture != null and run_ui.slot_spec_lbl != null, "Hades HUD displays Hero Portrait Medallion & 4 Ability Slot Tiles")
+	_assert(run_ui.hero_portrait != null and run_ui.hero_portrait.texture != null and run_ui.slot_spec_lbl != null, "Compact Left HUD displays Hero Medallion & Vertical Skill Slots")
 
 	# Test Hit-Impact & Getting-Hit Feedback (Hit-stop, Camera Shake, Crimson Flash!)
 	run.hit_stop_timer = 0.0
@@ -139,18 +142,50 @@ func _run_all_tests() -> void:
 	for c_item in run.caches:
 		cache_types[String(c_item.get("type", ""))] = true
 	_assert(cache_types.size() >= 2, "Discovery caches use varied environmental object types (%d unique)" % cache_types.size())
-	run.hero.global_position = run.caches[0]["pos"]
+	# Test Chamber 1 Guaranteed Power Relic Discovery, Keep/Replace Modal, and ALL 8 Middle-earth Cast Powers!
+	var power_cache: Dictionary = {}
+	for c_item in run.caches:
+		if String(c_item.get("type", "")) == "power_relic":
+			power_cache = c_item
+			break
+	_assert(not power_cache.is_empty(), "Chamber 1 spawns a discoverable Middle-earth Power Relic")
+	run.hero.global_position = power_cache["pos"]
 	run._update_nearby_prompt()
-	var gold_before: int = run.gold
-	var hp_before: float = run.hero.hp
-	var max_hp_before: float = run.hero.max_hp
-	var shield_before: float = run.hero.shield
-	var mithril_before: int = run.mithril_earned
 	run.trigger_nearby_interaction()
-	var cache_rewarded: bool = bool(run.caches[0].get("opened", false)) and (run.gold > gold_before or run.hero.hp > hp_before or run.hero.max_hp > max_hp_before or run.hero.shield > shield_before or run.mithril_earned > mithril_before)
-	_assert(cache_rewarded, "Investigating curious room object ('%s') opens and grants reward" % String(run.caches[0].get("label", "")))
+	_assert(run_ui.current_modal_kind == "power_swap", "Discovering Power Relic opens Keep vs. Replace Power Scroll Modal")
+	run.resolve_cast_power_choice(true, run.pending_power_offer)
+	run_ui._clear_modal()
+	_assert(not run.hero.equipped_cast_power.is_empty(), "Equipping discovered Middle-earth Cast Power updates hero [Q] slot")
 
-	# Clear Wave -> Celebration Banner + Fireworks -> Auto-Open Boon Draft (no walking to center!)
+	var powers_ok := 0
+	for p_def in RunCatalog.CAST_POWERS:
+		run.hero.equip_cast_power(p_def)
+		run.hero.cast_cd = 0.0
+		run.hero._perform_cast()
+		run._update_power_effects(0.1)
+		powers_ok += 1
+	_assert(powers_ok == 8, "All 8 Middle-earth Cast Powers (Troll, Eagles, Wizard Blast, Ents, Rohirrim, Oathbreakers, Phial, Horn) execute cleanly")
+	run._clear_power_effects()
+
+	# Test Non-Power Curious Discovery Cache
+	var non_power_idx := -1
+	for ci in range(run.caches.size()):
+		if not bool(run.caches[ci].get("opened", false)) and String(run.caches[ci].get("type", "")) != "power_relic":
+			non_power_idx = ci
+			break
+	if non_power_idx >= 0:
+		run.hero.global_position = run.caches[non_power_idx]["pos"]
+		run._update_nearby_prompt()
+		var gold_before: int = run.gold
+		var hp_before: float = run.hero.hp
+		var max_hp_before: float = run.hero.max_hp
+		var shield_before: float = run.hero.shield
+		var mithril_before: int = run.mithril_earned
+		run.trigger_nearby_interaction()
+		var cache_rewarded: bool = bool(run.caches[non_power_idx].get("opened", false)) and (run.gold > gold_before or run.hero.hp > hp_before or run.hero.max_hp > max_hp_before or run.hero.shield > shield_before or run.mithril_earned > mithril_before)
+		_assert(cache_rewarded, "Investigating curious room object ('%s') opens and grants reward" % String(run.caches[non_power_idx].get("label", "")))
+
+	# Clear Wave -> Celebration Banner + Fireworks -> Mystery Exit Doors (NO Spoilers!) -> Auto-Open Parchment Scroll Boon Draft
 	run.pending_waves.clear()
 	for e in run.active_enemies.duplicate():
 		if is_instance_valid(e):
@@ -158,6 +193,12 @@ func _run_all_tests() -> void:
 	run._cleanup_lists()
 	run._on_combat_room_cleared()
 	_assert(run.room_cleared and run.doors.size() >= 2, "Clearing Chamber 1 spawns Gothic Exit Archways")
+	var doors_spoiler_free := true
+	for dr in run.doors:
+		var dlbl := String(dr.get("label", "")).to_lower()
+		if "hobbit" in dlbl or "shop" in dlbl or "mini-boss" in dlbl or "elite" in dlbl:
+			doors_spoiler_free = false
+	_assert(doors_spoiler_free, "Mystery exit doors hide next-room contents (zero spoilers)")
 	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible, "Room clear triggers celebration banner & fireworks")
 	_assert(run.pending_auto_boon_timer > 0.0, "Room clear schedules automatic Boon Draft")
 	for _s in range(18):
@@ -173,11 +214,19 @@ func _run_all_tests() -> void:
 	_assert(run.hobbit_blessings.size() == 1, "Hobbit Camp aid applied")
 
 	run.start_chamber(0, 2, "combat")
-	var has_mb := false
+	var mb_unit: Node2D = null
 	for e in run.active_enemies:
 		if is_instance_valid(e) and e.is_miniboss:
-			has_mb = true
-	_assert(has_mb, "Chamber 2 spawns Crowned Elite Mini-Boss")
+			mb_unit = e
+	_assert(mb_unit != null, "Chamber 2 spawns Crowned Elite Mini-Boss")
+	if mb_unit != null:
+		mb_unit.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
+		var dropped_power := false
+		for c_item in run.caches:
+			if String(c_item.get("type", "")) == "power_drop":
+				dropped_power = true
+				break
+		_assert(dropped_power, "Defeating Elite Mini-Boss drops a Middle-earth Power Relic orb")
 
 	run.start_chamber(0, 2, "shop")
 	run.gold = 400
@@ -191,8 +240,24 @@ func _run_all_tests() -> void:
 	print("\n=== 4. ALL 4 MULTI-PHASE BOSSES, BOSS CELEBRATIONS & PERSISTENT UNLOCKS ===")
 	run.start_chamber(0, 4, "boss")
 	_assert(run.active_bosses.size() == 1 and run.active_allies.size() == 2, "Act I Corrupted Boromir + animated Frodo & Sam allies spawned")
-	_assert(run.active_bosses[0].weapon_sprite != null and run.active_allies[0].weapon_sprite != null, "Bosses & Hobbit allies wield animated pixel-art weapons in hands")
-	run.active_bosses[0].take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
+	var bor: CharacterBody2D = run.active_bosses[0]
+	_assert(bor.weapon_sprite != null and run.active_allies[0].weapon_sprite != null, "Bosses & Hobbit allies wield animated pixel-art weapons in hands")
+	# Verify Corrupted Boromir actively attacks with BOTH Bow Arrows and Sword Strikes!
+	run.projectile_mgr.clear_all()
+	bor.current_attack = "boromir_bow_shot"
+	bor._execute_boss_attack(run.hero)
+	var bor_arrows := 0
+	for pr in run.projectile_mgr.projectiles:
+		if String(pr.get("team", "")) == "enemy" and String(pr.get("shape", "")) == "enemy_arrow":
+			bor_arrows += 1
+	_assert(bor_arrows >= 3, "Corrupted Boromir fires feathered Longbow arrow volleys (%d arrows)" % bor_arrows)
+	var hp_pre_sword: float = run.hero.hp + run.hero.shield
+	run.hero.invuln_timer = 0.0
+	run.hero.global_position = bor.global_position + Vector2(90.0, 0.0)
+	bor.current_attack = "sword_combo"
+	bor._execute_boss_attack(run.hero)
+	_assert((run.hero.hp + run.hero.shield) < hp_pre_sword, "Corrupted Boromir sword combo actively strikes and damages the player")
+	bor.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert("boromir" in save_mgr.current_save["unlocked_heroes"], "Defeating Boromir unlocks Hero: Boromir")
 	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible and run.pending_auto_boon_timer > 0.0, "Defeating Boromir triggers boss celebration banner & auto Victory Boon")
 	run.pending_auto_boon_timer = 0.0

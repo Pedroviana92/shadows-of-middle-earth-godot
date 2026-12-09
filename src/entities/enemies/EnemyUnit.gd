@@ -10,7 +10,39 @@ signal damaged_event(unit: Node2D, amount: int, is_crit: bool, color: Color)
 
 var anim_sprite: AnimatedSprite2D = null
 var weapon_sprite: AnimatedSprite2D = null
+var overhead_bar: Node2D = null
+var sprite_scale_val: float = 1.6
 var current_anim_name: String = ""
+
+
+class OverheadBarNode extends Node2D:
+	var owner_unit: Node2D = null
+
+	func _draw() -> void:
+		if owner_unit == null or not is_instance_valid(owner_unit) or not bool(owner_unit.get("alive")):
+			return
+		var r: float = float(owner_unit.get("unit_radius"))
+		var is_mb: bool = bool(owner_unit.get("is_miniboss"))
+		var has_sp: bool = owner_unit.get("anim_sprite") != null
+		var scl: float = float(owner_unit.get("sprite_scale_val"))
+		var head_y: float = -(r * 0.95 + 28.0 * scl + 12.0) if has_sp else (-r - 22.0)
+		var bw: float = maxf(42.0, r * 2.2)
+
+		if is_mb:
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-13.0, head_y - 10.0), Vector2(-8.0, head_y - 23.0),
+				Vector2(0.0, head_y - 15.0), Vector2(8.0, head_y - 23.0),
+				Vector2(13.0, head_y - 10.0),
+			]), Color("#fbbf24"))
+
+		draw_rect(Rect2(-bw * 0.5 - 1.5, head_y - 1.5, bw + 3.0, 9.0), Color(0.04, 0.05, 0.08, 0.92))
+		var hp_frac: float = clampf(float(owner_unit.get("hp")) / maxf(1.0, float(owner_unit.get("max_hp"))), 0.0, 1.0)
+		draw_rect(Rect2(-bw * 0.5, head_y, bw * hp_frac, 6.0), Color("#f59e0b") if is_mb else Color("#ef4444"))
+		var max_arm: float = float(owner_unit.get("max_armor"))
+		var arm: float = float(owner_unit.get("armor"))
+		if max_arm > 0.0 and arm > 0.0:
+			var a_frac: float = clampf(arm / maxf(1.0, max_arm), 0.0, 1.0)
+			draw_rect(Rect2(-bw * 0.5, head_y - 5.5, bw * a_frac, 3.8), Color("#fbbf24"))
 
 var enemy_id: String = "orc"
 var display_name: String = "Moria Orc Raider"
@@ -102,11 +134,18 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 	if not (visual_kind in ["warg", "crebain_swarm"]):
 		var sheet_id := LPC.enemy_kind_to_sheet(visual_kind)
 		var scl := clampf(unit_radius / 13.5, 1.45, 2.35) * (1.15 if is_miniboss else 1.0)
+		sprite_scale_val = scl
 		anim_sprite = LPC.make_animated_sprite(sheet_id, scl, -unit_radius * 0.95)
 		add_child(anim_sprite)
 		weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(visual_kind), scl, -unit_radius * 0.95)
 		add_child(weapon_sprite)
 		current_anim_name = "idle_down"
+
+	# Always render HP/Armor bar & Mini-Boss crown ABOVE sprite (never hidden behind large enemies!)
+	overhead_bar = OverheadBarNode.new()
+	overhead_bar.owner_unit = self
+	overhead_bar.z_index = 25
+	add_child(overhead_bar)
 
 
 func _physics_process(delta: float) -> void:
@@ -453,20 +492,5 @@ func _draw() -> void:
 			draw_polyline(PackedVector2Array([Vector2(-r, -bob + flap), Vector2(0.0, -bob - 6.0), Vector2(r, -bob + flap)]), col, 5.0, true)
 			draw_circle(Vector2(0.0, -bob), r * 0.45, acc)
 
-	# Crowned Mini-Boss crest
-	if is_miniboss:
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(-12.0, -r * 1.18 - bob), Vector2(-7.0, -r * 1.52 - bob),
-			Vector2(0.0, -r * 1.28 - bob), Vector2(7.0, -r * 1.52 - bob),
-			Vector2(12.0, -r * 1.18 - bob),
-		]), Color("#fbbf24"))
-
-	# Floating Armor & HP Bars
-	var bw := maxf(38.0, r * 2.0)
-	var by := -r - 22.0 - bob
-	draw_rect(Rect2(-bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 8.0), Color(0.05, 0.06, 0.08, 0.85))
-	var hp_frac := clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
-	draw_rect(Rect2(-bw * 0.5, by, bw * hp_frac, 6.0), Color("#f59e0b") if is_miniboss else Color("#ef4444"))
-	if max_armor > 0.0 and armor > 0.0:
-		var a_frac := clampf(armor / maxf(1.0, max_armor), 0.0, 1.0)
-		draw_rect(Rect2(-bw * 0.5, by - 5.0, bw * a_frac, 3.5), Color("#fbbf24"))
+	if overhead_bar != null:
+		overhead_bar.queue_redraw()

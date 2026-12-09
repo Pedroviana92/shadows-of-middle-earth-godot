@@ -9,7 +9,22 @@ signal ally_fell(ally_id: String, ally_name: String)
 
 var anim_sprite: AnimatedSprite2D = null
 var weapon_sprite: AnimatedSprite2D = null
+var overhead_bar: Node2D = null
 var current_anim_name: String = ""
+
+
+class AllyOverheadBar extends Node2D:
+	var owner_ally: Node2D = null
+
+	func _draw() -> void:
+		if owner_ally == null or not is_instance_valid(owner_ally) or not bool(owner_ally.get("alive")):
+			return
+		var bw: float = 46.0
+		var by: float = -58.0
+		var hp_val: float = float(owner_ally.get("hp"))
+		var max_val: float = maxf(1.0, float(owner_ally.get("max_hp")))
+		draw_rect(Rect2(-bw * 0.5 - 1.5, by - 1.5, bw + 3.0, 8.0), Color(0.04, 0.06, 0.08, 0.92))
+		draw_rect(Rect2(-bw * 0.5, by, bw * clampf(hp_val / max_val, 0.0, 1.0), 5.0), Color("#4ade80") if hp_val > max_val * 0.35 else Color("#ef4444"))
 
 var ally_id: String = "frodo"
 var display_name: String = "Frodo Baggins"
@@ -56,6 +71,11 @@ func setup_hobbit(id: String, start_pos: Vector2) -> void:
 	weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(ally_id), 1.32, -18.0)
 	add_child(weapon_sprite)
 	current_anim_name = "idle_down"
+
+	overhead_bar = AllyOverheadBar.new()
+	overhead_bar.owner_ally = self
+	overhead_bar.z_index = 25
+	add_child(overhead_bar)
 
 
 func _physics_process(delta: float) -> void:
@@ -137,8 +157,5 @@ func _draw() -> void:
 		anim_sprite.modulate = Color(2.4, 2.1, 2.0, 1.0) if hit_flash > 0.2 else Color.WHITE
 		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
-	# Overhead Ally HP Bar
-	var bw := 44.0
-	var by := -44.0
-	draw_rect(Rect2(-bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 7.0), Color(0.04, 0.06, 0.08, 0.88))
-	draw_rect(Rect2(-bw * 0.5, by, bw * clampf(hp / maxf(1.0, max_hp), 0.0, 1.0), 5.0), Color("#4ade80") if hp > max_hp * 0.35 else Color("#ef4444"))
+	if overhead_bar != null:
+		overhead_bar.queue_redraw()

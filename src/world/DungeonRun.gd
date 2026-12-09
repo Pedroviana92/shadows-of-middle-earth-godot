@@ -34,6 +34,8 @@ var celebration_firework_tick: float = 0.0
 var celebration_color: Color = Color("#fde047")
 var pending_auto_boon_timer: float = 0.0
 var pending_auto_boon_giver: Dictionary = {}
+var active_power_effects: Array[Dictionary] = []
+var pending_power_offer: Dictionary = {}
 
 # Run State
 var act_index: int = 0
@@ -122,6 +124,7 @@ func _ready() -> void:
 	hero.hero_died.connect(_on_hero_died)
 	hero.hero_damaged.connect(_on_hero_damaged)
 	hero.ring_toggled.connect(_on_ring_toggled)
+	hero.cast_power_triggered.connect(_execute_cast_power)
 	entities_root.add_child(hero)
 
 	camera = Camera2D.new()
@@ -199,6 +202,7 @@ func _process(delta: float) -> void:
 	_update_pickups(delta)
 	_update_hazards(delta)
 	_update_barrels_from_attacks()
+	_update_power_effects(delta)
 	_update_nearby_prompt()
 
 	if Input.is_action_just_pressed("interact") and not nearby_prompt.is_empty():
@@ -307,6 +311,7 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 	celebration_timer = 0.0
 	pending_auto_boon_timer = 0.0
 	pending_auto_boon_giver = {}
+	_clear_power_effects()
 
 	# Record best act reached
 	var stats: Dictionary = SaveManager.current_save.get("stats", {})
@@ -496,6 +501,8 @@ func _build_chamber_geometry(kind: String) -> void:
 			c_node = LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(1.15, 0.72), Color("#9fd4e8"))
 		elif ct == "lembas_cache":
 			c_node = LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(0.70, 0.65), Color("#9ad9a8"))
+		elif ct == "power_relic" or ct == "power_drop":
+			c_node = LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(1.05, 0.65), Color("#7dd3fc"))
 		else:
 			c_node = LPC.make_pixel_sprite("rock.png", Rect2(0, 0, 64, 64), Vector2(1.10, 1.10), Color("#8cc8e8"))
 		c_node.position = (c["pos"] as Vector2) + Vector2(0.0, -8.0)
@@ -519,7 +526,10 @@ func _generate_curious_caches(kind: String) -> Array[Dictionary]:
 	if kind == "boss":
 		chosen.append({"type": "lembas_cache", "label": "Search Hidden Shire Travel Bundle"})
 	else:
-		for i in range(mini(want_count, pool.size())):
+		var include_power: bool = (act_index == 0 and chamber_in_act == 1) or (randf() < 0.45)
+		if include_power:
+			chosen.append({"type": "power_relic", "label": "Inspect Glowing Middle-earth Relic"})
+		for i in range(mini(want_count - chosen.size(), pool.size())):
 			chosen.append(pool[i])
 
 	var hw := arena_half.x - 125.0
@@ -817,7 +827,22 @@ func _on_enemy_died(unit: Node2D, g_drop: int, m_drop: int, is_mini: bool) -> vo
 	if m_drop > 0:
 		_spawn_pickup(unit.global_position + Vector2(18.0, -10.0), "mithril", m_drop)
 	if is_mini:
-		GameEvents.toast_requested.emit("[K] Mini-Boss Vanquished! +%dg & +%d Mithril!" % [g_drop, m_drop], Color("#fbbf24"))
+		var drop_p: Dictionary = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")))
+		var orb_pos: Vector2 = unit.global_position
+		var p_node := LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(0.95, 0.58), drop_p.get("color", Color("#fbbf24")))
+		p_node.position = orb_pos + Vector2(0.0, -8.0)
+		arena_root.add_child(p_node)
+		caches.append({
+			"type": "power_drop",
+			"pos": orb_pos,
+			"opened": false,
+			"label": "Claim Mini-Boss Power: %s" % String(drop_p["name"]),
+			"power": drop_p,
+			"node": p_node,
+		})
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(orb_pos, 115.0, drop_p.get("color", Color("#fbbf24")), 0.48, 5.0)
+		GameEvents.toast_requested.emit("[K] Mini-Boss dropped a Middle-earth Power: %s!" % String(drop_p["name"]), Color("#fbbf24"))
 
 
 func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
@@ -963,25 +988,39 @@ func _on_combat_room_cleared() -> void:
 func _spawn_exit_doors() -> void:
 	doors.clear()
 	var y_pos := -arena_half.y + 62.0
+	var myst_col := Color("#cbd5e1")
+	var left_names: Array[String] = ["Western Stone Archway", "Moss-Veiled Passage", "Echoing Vault Corridor", "Shadowed Gallery"]
+	var right_names: Array[String] = ["Eastern Iron Gate", "Torchlit Deep Hall", "Forgotten Stairway", "Whispering Tunnel"]
+	var ln: String = left_names[randi() % left_names.size()]
+	var rn: String = right_names[randi() % right_names.size()]
+	# Never reveal whether the next chamber is Combat, Hobbit Camp, or Shop!
 	if chamber_kind == "boss":
-		var next_biome: Dictionary = RunCatalog.BIOMES[mini(act_index + 1, RunCatalog.BIOMES.size() - 1)]
-		doors.append({"pos": Vector2(0.0, y_pos), "label": "Advance to Act %d: %s" % [act_index + 2, String(next_biome["short_name"])], "target_act": act_index + 1, "target_chamber": 1, "target_kind": "combat", "color": Color("#fbbf24")})
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Enter Unknown Passage Beyond", "target_act": act_index + 1, "target_chamber": 1, "target_kind": "combat", "color": Color("#d4af37")})
 	elif chamber_kind == "combat":
 		if chamber_in_act == 1:
 			if not visited_hobbit_this_act:
-				doors.append({"pos": Vector2(-240.0, y_pos), "label": "Hobbit Camp (Free Aid & Healing)", "target_act": act_index, "target_chamber": 1, "target_kind": "hobbit", "color": Color("#86efac")})
-			doors.append({"pos": Vector2(240.0 if not visited_hobbit_this_act else 0.0, y_pos), "label": "Chamber 2 (Combat + Mini-Boss)", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": Color("#7dd3fc")})
+				var swap_lr: bool = randf() < 0.5
+				var x_hob: float = -240.0 if not swap_lr else 240.0
+				var x_cmb: float = 240.0 if not swap_lr else -240.0
+				doors.append({"pos": Vector2(x_hob, y_pos), "label": ln if x_hob < 0.0 else rn, "target_act": act_index, "target_chamber": 1, "target_kind": "hobbit", "color": myst_col})
+				doors.append({"pos": Vector2(x_cmb, y_pos), "label": rn if x_cmb > 0.0 else ln, "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": myst_col})
+			else:
+				doors.append({"pos": Vector2(0.0, y_pos), "label": "Northern Stone Passage", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": myst_col})
 		elif chamber_in_act == 2:
 			if not visited_shop_this_act:
-				doors.append({"pos": Vector2(-240.0, y_pos), "label": "Merry & Pippin Supply Cart (Shop)", "target_act": act_index, "target_chamber": 2, "target_kind": "shop", "color": Color("#f7a959")})
-			doors.append({"pos": Vector2(240.0 if not visited_shop_this_act else 0.0, y_pos), "label": "Chamber 3 (Elite Waves)", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": Color("#fb923c")})
+				var swap_lr2: bool = randf() < 0.5
+				var x_sh: float = -240.0 if not swap_lr2 else 240.0
+				var x_c3: float = 240.0 if not swap_lr2 else -240.0
+				doors.append({"pos": Vector2(x_sh, y_pos), "label": ln if x_sh < 0.0 else rn, "target_act": act_index, "target_chamber": 2, "target_kind": "shop", "color": myst_col})
+				doors.append({"pos": Vector2(x_c3, y_pos), "label": rn if x_c3 > 0.0 else ln, "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
+			else:
+				doors.append({"pos": Vector2(0.0, y_pos), "label": "Northern Stone Passage", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
 		else:
-			var boss_def: Dictionary = RunCatalog.BOSS_DEFINITIONS.get(String(current_biome["boss_id"]), {})
-			doors.append({"pos": Vector2(0.0, y_pos), "label": "BOSS GATE: %s" % String(boss_def.get("name", "Boss")), "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#ef4444")})
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "Ancient Sealed Gate (Heavy Presence Beyond)", "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#f59e0b")})
 	elif chamber_kind == "hobbit":
-		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue to Chamber 2 (Combat + Mini-Boss)", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": Color("#7dd3fc")})
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": myst_col})
 	elif chamber_kind == "shop":
-		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue to Chamber 3 (Elite Waves)", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": Color("#fb923c")})
+		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
 
 	for sp in doors:
 		var arch := LPC.make_pixel_sprite("castlewalls.png", Rect2(16, 352, 96, 128), Vector2(1.45, 1.05), Color("#c2d0d8"))
@@ -1155,6 +1194,12 @@ func trigger_nearby_interaction() -> void:
 			mithril_earned += m_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
 			GameEvents.toast_requested.emit("M: Mithril Vein mined: +%d Mithril!" % m_amt, Color("#7dd3fc"))
+		elif ctype == "power_relic" or ctype == "power_drop":
+			var found_p: Dictionary = data.get("power", {})
+			if found_p.is_empty():
+				found_p = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")))
+			var src_lbl := "MINI-BOSS RELIC DROP" if ctype == "power_drop" else "ANCIENT CHAMBER DISCOVERY"
+			offer_cast_power(found_p, src_lbl)
 	elif ptype == "door":
 		AudioManager.play_sfx("door_open", 0.05, -5.0)
 		var next_act := int(data["target_act"])
@@ -1164,16 +1209,49 @@ func trigger_nearby_interaction() -> void:
 		start_chamber(next_act, int(data["target_chamber"]), String(data["target_kind"]))
 
 
+func offer_cast_power(new_power: Dictionary, source_label: String = "ANCIENT DISCOVERY") -> void:
+	pending_power_offer = new_power.duplicate(true)
+	AudioManager.play_sfx("boon", 0.05, -4.0)
+	set_run_paused(true)
+	GameEvents.cast_power_offered.emit(pending_power_offer, hero.equipped_cast_power.duplicate(true), source_label)
+
+
+func resolve_cast_power_choice(accept: bool, new_power: Dictionary = {}) -> void:
+	var chosen: Dictionary = new_power if not new_power.is_empty() else pending_power_offer
+	pending_power_offer = {}
+	if accept and not chosen.is_empty():
+		var same_id: bool = String(hero.equipped_cast_power.get("id", "")) == String(chosen.get("id", ""))
+		if same_id:
+			var next_r: int = mini(3, int(hero.equipped_cast_power.get("rank", 1)) + 1)
+			chosen["rank"] = next_r
+			hero.equip_cast_power(chosen)
+			GameEvents.toast_requested.emit("[Q] Power Empowered: %s (Lv.%d)!" % [String(chosen["name"]), next_r], chosen.get("color", Color("#7dd3fc")))
+		else:
+			if not chosen.has("rank"):
+				chosen["rank"] = 1
+			hero.equip_cast_power(chosen)
+			GameEvents.toast_requested.emit("[Q] Power Equipped: %s! Press Q to unleash!" % String(chosen["name"]), chosen.get("color", Color("#7dd3fc")))
+		AudioManager.play_sfx("victory", 0.08, -5.0)
+	else:
+		GameEvents.toast_requested.emit("Kept current Cast Power.", Color("#94a3b8"))
+	set_run_paused(false)
+
+
 func open_boon_draft(giver_override: Dictionary = {}) -> void:
 	var w_group := String(hero.weapon_data.get("group", "swords"))
 	var giver_id := String(giver_override.get("id", ""))
-	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id)
+	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id, hero.equipped_cast_power)
 	set_run_paused(true)
 	GameEvents.boon_draft_requested.emit(draft["giver"], draft["choices"])
 
 
 func apply_selected_boon(choice: Dictionary) -> void:
-	RunCatalog.apply_boon_choice(choice, hero, active_boons)
+	if String(choice.get("kind", "")) == "cast_power":
+		var pdef: Dictionary = choice.get("power_def", RunCatalog.get_cast_power(String(choice.get("cast_power_id", "troll_ally")))).duplicate(true)
+		pdef["rank"] = int(choice.get("power_next_rank", 1))
+		hero.equip_cast_power(pdef)
+	else:
+		RunCatalog.apply_boon_choice(choice, hero, active_boons)
 	boon_claimed = true
 	room_pedestal = {}
 	AudioManager.play_sfx("boon", 0.04, -4.0)
@@ -1329,6 +1407,344 @@ func _pick_safe_spawn_pos() -> Vector2:
 	return Vector2(0.0, -260.0)
 
 
+func _clear_power_effects() -> void:
+	for fx in active_power_effects:
+		var node_ref = fx.get("node")
+		if node_ref != null and is_instance_valid(node_ref):
+			node_ref.queue_free()
+		for sub in fx.get("nodes", []):
+			if sub != null and is_instance_valid(sub):
+				sub.queue_free()
+	active_power_effects.clear()
+
+
+func _execute_cast_power(power: Dictionary, origin: Vector2, aim_ang: float) -> void:
+	var pid: String = String(power.get("id", "troll_ally"))
+	var rank: int = clampi(int(power.get("rank", 1)), 1, 3)
+	var rank_mult: float = 1.0 + float(rank - 1) * 0.28
+	var dmg: float = float(power.get("base_dmg", 80.0)) * rank_mult * float(hero.mods.get("cast_dmg_mult", 1.0)) * (2.0 if hero.ring_active else 1.0)
+	var col: Color = power.get("color", Color("#7dd3fc"))
+	add_camera_shake(9.0)
+
+	match pid:
+		"troll_ally":
+			# Summons a friendly armored Mountain Troll for 5.5s that charges & smashes enemies!
+			AudioManager.play_sfx("boss_roar", 0.05, -4.0)
+			var t_root := Node2D.new()
+			t_root.position = origin + Vector2.from_angle(aim_ang) * 58.0
+			var t_sp := LPC.make_animated_sprite("olog_hai", 2.05, -34.0)
+			t_sp.modulate = Color(0.85, 1.18, 0.92, 1.0)
+			t_root.add_child(t_sp)
+			var t_wep := LPC.make_weapon_sprite("hammer", 2.05, -34.0)
+			t_root.add_child(t_wep)
+			entities_root.add_child(t_root)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(t_root.position, 145.0, col, 0.45, 7.0)
+			active_power_effects.append({
+				"id": "troll_ally", "life": 5.5 + float(rank - 1) * 0.8, "max_life": 5.5 + float(rank - 1) * 0.8,
+				"pos": t_root.position, "dmg": dmg, "tick": 0.15, "color": col,
+				"node": t_root, "sprite": t_sp, "weapon": t_wep, "anim": "idle_down",
+			})
+
+		"great_eagles":
+			# Summons 3 Great Eagles of Manwë swooping across enemies for 4.5s + Shield!
+			AudioManager.play_sfx("victory", 0.08, -5.0)
+			hero.shield += 16.0 * rank_mult
+			var birds: Array[Dictionary] = []
+			for i in range(3):
+				var ang: float = aim_ang + (float(i) - 1.0) * 0.65
+				birds.append({
+					"pos": origin + Vector2.from_angle(ang + PI) * 160.0,
+					"vel": Vector2.from_angle(ang) * 520.0,
+					"swoop_cd": 0.15 + float(i) * 0.22,
+					"flap": float(i) * 2.1,
+				})
+			active_power_effects.append({
+				"id": "great_eagles", "life": 4.5 + float(rank - 1) * 0.6, "max_life": 4.5 + float(rank - 1) * 0.6,
+				"dmg": dmg, "color": col, "birds": birds,
+			})
+
+		"wizard_blast":
+			# Spectral Gandalf & Radagast appear beside you & fire converging beams into a huge arcane blast!
+			AudioManager.play_sfx("magic", 0.04, -2.0)
+			var target_pt: Vector2 = origin + Vector2.from_angle(aim_ang) * 190.0
+			var best_t: Node2D = _nearest_target_to(origin, 420.0)
+			if best_t != null:
+				target_pt = best_t.global_position
+			var wiz_nodes: Array[Node2D] = []
+			var left_p: Vector2 = origin + Vector2.from_angle(aim_ang - 1.25) * 68.0
+			var right_p: Vector2 = origin + Vector2.from_angle(aim_ang + 1.25) * 68.0
+			for wp in [left_p, right_p]:
+				var wn := Node2D.new()
+				wn.position = wp
+				var wsp := LPC.make_animated_sprite("gandalf", 1.65, -24.0)
+				wsp.modulate = Color(0.68, 0.94, 1.35, 0.82)
+				wsp.play("cast_" + LPC.angle_to_dir((target_pt - wp).angle()))
+				wn.add_child(wsp)
+				var ww := LPC.make_weapon_sprite("staff", 1.65, -24.0)
+				LPC.sync_weapon_sprite(ww, wsp, wsp.animation)
+				wn.add_child(ww)
+				entities_root.add_child(wn)
+				wiz_nodes.append(wn)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(target_pt, 255.0, col, 0.52, 9.0)
+				vfx_layer.spawn_burst(target_pt, Color("#fde047"), 28, 300.0, 5.2, 0.55)
+			for t in get_combat_targets():
+				if is_instance_valid(t) and t.global_position.distance_to(target_pt) <= 265.0:
+					t.take_hit(dmg, true, col, "cast_power", 0.0)
+					if t.has_method("apply_burn"):
+						t.apply_burn(24.0 * rank_mult, 3.2)
+			active_power_effects.append({
+				"id": "wizard_blast", "life": 1.1, "max_life": 1.1,
+				"p1": left_p, "p2": right_p, "target": target_pt, "color": col, "nodes": wiz_nodes,
+			})
+
+		"ent_roots":
+			# Fangorn roots & boulders erupt beneath enemies, rooting for 2.6s & healing Hero!
+			AudioManager.play_sfx("slam", 0.04, -3.0)
+			hero.hp = minf(hero.max_hp, hero.hp + 14.0 * rank_mult)
+			var roots: Array[Vector2] = []
+			for t in get_combat_targets():
+				if is_instance_valid(t) and t.global_position.distance_to(origin) <= 420.0 and roots.size() < 8:
+					roots.append(t.global_position)
+					t.take_hit(dmg, true, col, "cast_power", 0.0)
+					if t.has_method("apply_stun"):
+						t.apply_stun(2.6)
+					if vfx_layer != null:
+						vfx_layer.spawn_ring(t.global_position, 68.0, col, 5.0, 0.45)
+			if roots.is_empty():
+				roots.append(origin + Vector2.from_angle(aim_ang) * 140.0)
+				if vfx_layer != null:
+					vfx_layer.spawn_ring(roots[0], 120.0, col, 5.0, 0.45)
+			active_power_effects.append({
+				"id": "ent_roots", "life": 2.4, "max_life": 2.4, "roots": roots, "color": col,
+			})
+
+		"rohirrim_charge":
+			# 5 golden spectral Riders of Rohan thunder straight across the room!
+			AudioManager.play_sfx("boss_roar", 0.08, -4.0)
+			var dir: Vector2 = Vector2.from_angle(aim_ang)
+			var perp: Vector2 = Vector2(-dir.y, dir.x)
+			var riders: Array[Dictionary] = []
+			for i in range(5):
+				var off: float = (float(i) - 2.0) * 52.0
+				riders.append({"pos": origin - dir * 130.0 + perp * off, "hit_ids": {}})
+			active_power_effects.append({
+				"id": "rohirrim_charge", "life": 1.35, "max_life": 1.35,
+				"dir": dir, "dmg": dmg, "color": col, "riders": riders,
+			})
+
+		"oathbreakers":
+			# 4 translucent emerald spectral warriors hunt enemies for 5s & leech HP!
+			AudioManager.play_sfx("magic", 0.06, -4.0)
+			var ghosts: Array[Dictionary] = []
+			var g_nodes: Array[Node2D] = []
+			for i in range(4):
+				var ang: float = TAU * float(i) / 4.0
+				var gp: Vector2 = origin + Vector2.from_angle(ang) * 68.0
+				var gn := Node2D.new()
+				gn.position = gp
+				var gsp := LPC.make_animated_sprite("barrow_wight", 1.5, -22.0)
+				gsp.modulate = Color(0.45, 1.35, 1.15, 0.72)
+				gn.add_child(gsp)
+				var gw := LPC.make_weapon_sprite("sword", 1.5, -22.0)
+				gw.modulate = Color(0.45, 1.35, 1.15, 0.78)
+				gn.add_child(gw)
+				entities_root.add_child(gn)
+				g_nodes.append(gn)
+				ghosts.append({"pos": gp, "node": gn, "sprite": gsp, "weapon": gw, "cd": 0.1 + float(i) * 0.14, "anim": "idle_down"})
+			active_power_effects.append({
+				"id": "oathbreakers", "life": 5.0 + float(rank - 1) * 0.7, "max_life": 5.0 + float(rank - 1) * 0.7,
+				"dmg": dmg, "color": col, "ghosts": ghosts, "nodes": g_nodes,
+			})
+
+		"phial_starlight":
+			# Vaporizes ALL enemy projectiles + 330px starlight nova + Heal & Shield!
+			AudioManager.play_sfx("victory", 0.04, -2.0)
+			hero.hp = minf(hero.max_hp, hero.hp + 20.0 * rank_mult)
+			hero.shield += 30.0 * rank_mult
+			if projectile_mgr != null:
+				for pi in range(projectile_mgr.projectiles.size() - 1, -1, -1):
+					if String(projectile_mgr.projectiles[pi].get("team", "")) == "enemy":
+						projectile_mgr.projectiles.remove_at(pi)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(origin, 340.0, col, 0.55, 10.0)
+				vfx_layer.spawn_burst(origin, Color.WHITE, 30, 320.0, 5.0, 0.55)
+			for t in get_combat_targets():
+				if is_instance_valid(t) and t.global_position.distance_to(origin) <= 340.0:
+					t.take_hit(dmg, true, col, "cast_power", 0.0)
+					if t.has_method("apply_chill"):
+						t.apply_chill(3.2)
+
+		"horn_of_helm":
+			# 3 expanding golden shockwaves stunning foes for 2s + Hero Fury for 5s!
+			AudioManager.play_sfx("boss_roar", 0.04, -2.0)
+			hero.fury_timer = maxf(hero.fury_timer, 5.0 + float(rank - 1) * 0.8)
+			active_power_effects.append({
+				"id": "horn_of_helm", "life": 0.65, "max_life": 0.65,
+				"pos": origin, "dmg": dmg, "color": col, "pulses": 3, "tick": 0.0,
+			})
+
+
+func _nearest_target_to(pos: Vector2, max_d: float = 900.0) -> Node2D:
+	var best: Node2D = null
+	var best_d: float = max_d
+	for t in get_combat_targets():
+		if is_instance_valid(t):
+			var d := pos.distance_to(t.global_position)
+			if d < best_d:
+				best_d = d
+				best = t
+	return best
+
+
+func _update_power_effects(delta: float) -> void:
+	for i in range(active_power_effects.size() - 1, -1, -1):
+		var fx: Dictionary = active_power_effects[i]
+		fx["life"] = float(fx["life"]) - delta
+		var pid: String = String(fx["id"])
+
+		if pid == "troll_ally":
+			var pos: Vector2 = fx["pos"]
+			var tgt: Node2D = _nearest_target_to(pos, 720.0)
+			var t_sp: AnimatedSprite2D = fx["sprite"]
+			var t_wep: AnimatedSprite2D = fx["weapon"]
+			var t_node: Node2D = fx["node"]
+			fx["tick"] = float(fx["tick"]) - delta
+			var anim_want: String = "idle_down"
+			if tgt != null:
+				var to_e: Vector2 = tgt.global_position - pos
+				var dist_e: float = to_e.length()
+				var d_str: String = LPC.angle_to_dir(to_e.angle())
+				if dist_e > 76.0:
+					pos += to_e.normalized() * 235.0 * delta
+					pos.x = clampf(pos.x, -arena_half.x + 60.0, arena_half.x - 60.0)
+					pos.y = clampf(pos.y, -arena_half.y + 60.0, arena_half.y - 60.0)
+					anim_want = "walk_" + d_str
+				else:
+					anim_want = "slash_" + d_str
+				if float(fx["tick"]) <= 0.0 and dist_e <= 145.0:
+					fx["tick"] = 0.98
+					anim_want = "slash_" + d_str
+					AudioManager.play_sfx("slam", 0.08, -4.0)
+					add_camera_shake(6.0)
+					if vfx_layer != null:
+						vfx_layer.spawn_shockwave(pos, 155.0, fx["color"], 0.36, 6.5)
+					for en in get_combat_targets():
+						if is_instance_valid(en) and en.global_position.distance_to(pos) <= 160.0:
+							en.take_hit(float(fx["dmg"]), true, fx["color"], "troll_ally", 0.0)
+							if en.has_method("apply_stun"):
+								en.apply_stun(0.75)
+							if en.has_method("apply_knockback"):
+								en.apply_knockback((en.global_position - pos).normalized() * 340.0)
+			fx["pos"] = pos
+			if is_instance_valid(t_node):
+				t_node.position = pos
+			if is_instance_valid(t_sp) and t_sp.sprite_frames.has_animation(anim_want):
+				if String(fx["anim"]) != anim_want or not t_sp.is_playing():
+					fx["anim"] = anim_want
+					t_sp.play(anim_want)
+				LPC.sync_weapon_sprite(t_wep, t_sp, anim_want)
+
+		elif pid == "great_eagles":
+			var birds: Array = fx["birds"]
+			for b in birds:
+				b["flap"] = float(b["flap"]) + delta * 14.0
+				b["swoop_cd"] = float(b["swoop_cd"]) - delta
+				var bpos: Vector2 = b["pos"]
+				var bvel: Vector2 = b["vel"]
+				var tgt: Node2D = _nearest_target_to(bpos, 780.0)
+				if tgt != null:
+					var des: Vector2 = (tgt.global_position - bpos).normalized() * 540.0
+					bvel = bvel.lerp(des, clampf(delta * 5.2, 0.0, 1.0))
+					if float(b["swoop_cd"]) <= 0.0 and bpos.distance_to(tgt.global_position) <= 68.0:
+						b["swoop_cd"] = 0.68
+						AudioManager.play_sfx("slash", 0.14, -6.0)
+						tgt.take_hit(float(fx["dmg"]), true, fx["color"], "great_eagles", 0.0)
+						if tgt.has_method("apply_knockback"):
+							tgt.apply_knockback(bvel.normalized() * 240.0)
+						if vfx_layer != null:
+							vfx_layer.spawn_slash_arc(bpos, bvel.angle(), 72.0, 1.8, Color("#fde047"))
+				elif is_instance_valid(hero):
+					var orb_t: Vector2 = hero.global_position + Vector2.from_angle(_time * 2.4 + float(b["flap"]) * 0.2) * 140.0
+					bvel = bvel.lerp((orb_t - bpos).normalized() * 440.0, clampf(delta * 4.0, 0.0, 1.0))
+				b["pos"] = bpos + bvel * delta
+				b["vel"] = bvel
+
+		elif pid == "rohirrim_charge":
+			var dir: Vector2 = fx["dir"]
+			for r in fx["riders"]:
+				var rpos: Vector2 = (r["pos"] as Vector2) + dir * 720.0 * delta
+				r["pos"] = rpos
+				var hids: Dictionary = r["hit_ids"]
+				for en in get_combat_targets():
+					if is_instance_valid(en):
+						var eid: int = en.get_instance_id()
+						if not hids.has(eid) and rpos.distance_to(en.global_position) <= 64.0:
+							hids[eid] = true
+							en.take_hit(float(fx["dmg"]), true, fx["color"], "rohirrim", 0.0)
+							if en.has_method("apply_burn"):
+								en.apply_burn(18.0, 2.5)
+							if en.has_method("apply_knockback"):
+								en.apply_knockback(dir * 380.0)
+							if vfx_layer != null:
+								vfx_layer.spawn_burst(en.global_position, Color("#fbbf24"), 10, 200.0, 4.0, 0.32)
+
+		elif pid == "oathbreakers":
+			for g in fx["ghosts"]:
+				var gpos: Vector2 = g["pos"]
+				g["cd"] = float(g["cd"]) - delta
+				var tgt: Node2D = _nearest_target_to(gpos, 720.0)
+				var want_a: String = "idle_down"
+				if tgt != null:
+					var to_e: Vector2 = tgt.global_position - gpos
+					var d_str: String = LPC.angle_to_dir(to_e.angle())
+					if to_e.length() > 52.0:
+						gpos += to_e.normalized() * 295.0 * delta
+						want_a = "walk_" + d_str
+					else:
+						want_a = "slash_" + d_str
+					if float(g["cd"]) <= 0.0 and to_e.length() <= 72.0:
+						g["cd"] = 0.62
+						want_a = "slash_" + d_str
+						tgt.take_hit(float(fx["dmg"]), false, fx["color"], "oathbreakers", 0.0)
+						hero.hp = minf(hero.max_hp, hero.hp + 4.0)
+						if vfx_layer != null:
+							vfx_layer.spawn_slash_arc(gpos, to_e.angle(), 60.0, 1.6, Color("#5eead4"))
+				g["pos"] = gpos
+				if is_instance_valid(g["node"]):
+					g["node"].position = gpos
+				var gsp: AnimatedSprite2D = g["sprite"]
+				if is_instance_valid(gsp) and gsp.sprite_frames.has_animation(want_a):
+					if String(g["anim"]) != want_a or not gsp.is_playing():
+						g["anim"] = want_a
+						gsp.play(want_a)
+					LPC.sync_weapon_sprite(g["weapon"], gsp, want_a)
+
+		elif pid == "horn_of_helm":
+			fx["tick"] = float(fx["tick"]) - delta
+			if float(fx["tick"]) <= 0.0 and int(fx["pulses"]) > 0:
+				fx["pulses"] = int(fx["pulses"]) - 1
+				fx["tick"] = 0.20
+				var hp: Vector2 = hero.global_position if is_instance_valid(hero) else (fx["pos"] as Vector2)
+				if vfx_layer != null:
+					vfx_layer.spawn_shockwave(hp, 265.0, fx["color"], 0.42, 6.5)
+				for en in get_combat_targets():
+					if is_instance_valid(en) and en.global_position.distance_to(hp) <= 265.0:
+						en.take_hit(float(fx["dmg"]) * 0.42, false, fx["color"], "horn_of_helm", 0.0)
+						if en.has_method("apply_stun"):
+							en.apply_stun(2.0)
+
+		if float(fx["life"]) <= 0.0:
+			var n_ref = fx.get("node")
+			if n_ref != null and is_instance_valid(n_ref):
+				n_ref.queue_free()
+			for sn in fx.get("nodes", []):
+				if sn != null and is_instance_valid(sn):
+					sn.queue_free()
+			active_power_effects.remove_at(i)
+
+
 func _cleanup_lists() -> void:
 	for i in range(active_enemies.size() - 1, -1, -1):
 		if not is_instance_valid(active_enemies[i]) or not active_enemies[i].get("alive"):
@@ -1384,12 +1800,71 @@ func _draw() -> void:
 		var cpos: Vector2 = c["pos"]
 		var dist_h: float = hero.global_position.distance_to(cpos) if is_instance_valid(hero) else 999.0
 		var glint := maxf(0.0, sin(_time * 2.8 + cpos.x * 0.03))
-		if glint > 0.72:
+		var ct_draw := String(c.get("type", ""))
+		if ct_draw == "power_relic" or ct_draw == "power_drop":
+			var pcol: Color = c.get("power", {}).get("color", Color("#7dd3fc"))
+			var p_bob := -18.0 + sin(_time * 4.5 + cpos.x * 0.04) * 5.0
+			draw_arc(cpos + Vector2(0.0, 4.0), 30.0 + sin(_time * 4.2) * 3.0, 0.0, TAU, 28, Color(pcol.r, pcol.g, pcol.b, 0.78), 2.5, true)
+			draw_circle(cpos + Vector2(0.0, p_bob), 12.0, Color(pcol.r, pcol.g, pcol.b, 0.45))
+			draw_circle(cpos + Vector2(0.0, p_bob), 6.5, Color.WHITE)
+		elif glint > 0.72:
 			var sp_s := (glint - 0.72) / 0.28
 			draw_circle(cpos + Vector2(6.0, -16.0), 4.5 * sp_s, Color("#fef08a", 0.85 * sp_s))
 		if dist_h < 220.0:
 			var reveal_a := clampf(1.0 - (dist_h / 220.0), 0.15, 0.75)
 			draw_arc(cpos + Vector2(0.0, 6.0), 26.0 + sin(_time * 4.5) * 2.5, 0.0, TAU, 24, Color("#fde047", reveal_a), 2.0, true)
+
+	# Live Active Middle-earth Cast Power Visuals (Great Eagles, Rohirrim, Wizard Beams, Ent Roots, Troll Aura!)
+	for fx in active_power_effects:
+		var fpid: String = String(fx["id"])
+		var fcol: Color = fx.get("color", Color("#7dd3fc"))
+		if fpid == "troll_ally":
+			var tp: Vector2 = fx["pos"]
+			var frac: float = clampf(float(fx["life"]) / maxf(0.1, float(fx["max_life"])), 0.0, 1.0)
+			draw_arc(tp + Vector2(0.0, 6.0), 44.0, 0.0, TAU, 28, Color(fcol.r, fcol.g, fcol.b, 0.75), 3.0, true)
+			draw_rect(Rect2(tp.x - 32.0, tp.y - 102.0, 64.0, 6.0), Color(0.04, 0.06, 0.08, 0.9))
+			draw_rect(Rect2(tp.x - 31.0, tp.y - 101.0, 62.0 * frac, 4.0), Color("#4ade80"))
+		elif fpid == "great_eagles":
+			for b in fx["birds"]:
+				var bp: Vector2 = b["pos"]
+				var bdir: Vector2 = (b["vel"] as Vector2).normalized()
+				var bperp: Vector2 = Vector2(-bdir.y, bdir.x)
+				var wing: float = 24.0 + sin(float(b["flap"])) * 10.0
+				draw_line(bp - bdir * 34.0, bp, Color("#fde047", 0.45), 6.0, true)
+				draw_polyline(PackedVector2Array([
+					bp - bdir * 10.0 - bperp * wing,
+					bp + bdir * 14.0,
+					bp - bdir * 10.0 + bperp * wing,
+				]), Color("#fef08a"), 5.5, true)
+				draw_polyline(PackedVector2Array([
+					bp - bdir * 8.0 - bperp * (wing * 0.8),
+					bp + bdir * 12.0,
+					bp - bdir * 8.0 + bperp * (wing * 0.8),
+				]), Color("#92400e"), 2.8, true)
+		elif fpid == "wizard_blast":
+			var a: float = clampf(float(fx["life"]) / maxf(0.1, float(fx["max_life"])), 0.0, 1.0)
+			draw_line(fx["p1"], fx["target"], Color(fcol.r, fcol.g, fcol.b, a * 0.85), 11.0 * a, true)
+			draw_line(fx["p2"], fx["target"], Color(fcol.r, fcol.g, fcol.b, a * 0.85), 11.0 * a, true)
+			draw_line(fx["p1"], fx["target"], Color(1.0, 1.0, 1.0, a), 4.0 * a, true)
+			draw_line(fx["p2"], fx["target"], Color(1.0, 1.0, 1.0, a), 4.0 * a, true)
+		elif fpid == "ent_roots":
+			var a: float = clampf(float(fx["life"]) / maxf(0.1, float(fx["max_life"])), 0.0, 1.0)
+			for rp in fx["roots"]:
+				draw_arc(rp, 34.0, 0.0, TAU, 16, Color("#4ade80", a * 0.85), 4.0, true)
+				for ri in range(5):
+					var ra := float(ri) * TAU / 5.0
+					draw_line(rp, rp + Vector2.from_angle(ra) * 38.0, Color("#78350f", a), 5.0, true)
+		elif fpid == "rohirrim_charge":
+			var rdir: Vector2 = fx["dir"]
+			var rperp: Vector2 = Vector2(-rdir.y, rdir.x)
+			for r in fx["riders"]:
+				var rp: Vector2 = r["pos"]
+				draw_line(rp - rdir * 54.0, rp + rdir * 18.0, Color("#fbbf24", 0.55), 14.0, true)
+				draw_colored_polygon(PackedVector2Array([
+					rp + rdir * 26.0,
+					rp - rdir * 16.0 - rperp * 12.0,
+					rp - rdir * 16.0 + rperp * 12.0,
+				]), Color("#fef08a", 0.92))
 
 	# Pickups (Spinning Gold Coins & Mithril Shards)
 	for pk in pickups:

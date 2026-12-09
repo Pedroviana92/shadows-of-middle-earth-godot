@@ -54,7 +54,34 @@ var barrier_triggers: int = 0
 var ring_cooldown: float = 8.0
 var anim_sprite: AnimatedSprite2D = null
 var weapon_sprite: AnimatedSprite2D = null
+var primary_weapon_frames: SpriteFrames = null
+var bow_weapon_frames: SpriteFrames = null
+var overhead_bar: Node2D = null
+var boss_scale_val: float = 2.15
 var current_anim_name: String = ""
+var attack_vis_timer: float = 0.0
+var attack_vis_mode: String = "slash"
+var charge_active_timer: float = 0.0
+var charge_hit_ids: Dictionary = {}
+var combo_followup_timer: float = 0.0
+var combo_target: Node2D = null
+var boromir_bow_mode: bool = false
+
+
+class BossOverheadBar extends Node2D:
+	var owner_boss: Node2D = null
+
+	func _draw() -> void:
+		if owner_boss == null or not is_instance_valid(owner_boss) or not bool(owner_boss.get("alive")):
+			return
+		var r: float = float(owner_boss.get("boss_radius"))
+		var scl: float = float(owner_boss.get("boss_scale_val"))
+		var head_y: float = -(r * 1.15 + 29.0 * scl + 14.0)
+		var bw: float = 88.0
+		var hp_frac: float = clampf(float(owner_boss.get("hp")) / maxf(1.0, float(owner_boss.get("max_hp"))), 0.0, 1.0)
+		var gcol: Color = owner_boss.get("glow_color") if owner_boss.get("glow_color") is Color else Color("#fbbf24")
+		draw_rect(Rect2(-bw * 0.5 - 2.0, head_y - 2.0, bw + 4.0, 10.0), Color(0.05, 0.03, 0.06, 0.92))
+		draw_rect(Rect2(-bw * 0.5, head_y, bw * hp_frac, 6.0), gcol)
 
 
 func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -> void:
@@ -85,11 +112,20 @@ func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -
 
 	var sheet_id := LPC.enemy_kind_to_sheet(boss_id)
 	var b_scale := 2.45 if boss_id == "sauron" else 2.15
+	boss_scale_val = b_scale
 	anim_sprite = LPC.make_animated_sprite(sheet_id, b_scale, -boss_radius * 1.15)
 	add_child(anim_sprite)
 	weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(boss_id), b_scale, -boss_radius * 1.15)
+	primary_weapon_frames = weapon_sprite.sprite_frames
+	if boss_id == "boromir":
+		bow_weapon_frames = LPC.get_weapon_frames("bow")
 	add_child(weapon_sprite)
 	current_anim_name = "idle_down"
+
+	overhead_bar = BossOverheadBar.new()
+	overhead_bar.owner_boss = self
+	overhead_bar.z_index = 25
+	add_child(overhead_bar)
 
 
 func _physics_process(delta: float) -> void:
@@ -104,6 +140,44 @@ func _physics_process(delta: float) -> void:
 		invisible_timer -= delta
 	if ring_cooldown > 0.0:
 		ring_cooldown -= delta
+	if attack_vis_timer > 0.0:
+		attack_vis_timer = maxf(0.0, attack_vis_timer - delta)
+		if attack_vis_timer <= 0.0 and boromir_bow_mode:
+			boromir_bow_mode = false
+			if weapon_sprite != null and primary_weapon_frames != null:
+				weapon_sprite.sprite_frames = primary_weapon_frames
+
+	# Live continuous hitbox during Boromir's charging sword lunge!
+	if charge_active_timer > 0.0:
+		charge_active_timer -= delta
+		var dmg_c: float = (22.0 + float(phase) * 4.0) * 1.15
+		for cand in _all_valid_targets():
+			var cid: int = cand.get_instance_id()
+			if not charge_hit_ids.has(cid) and global_position.distance_to(cand.global_position) <= boss_radius + 64.0:
+				charge_hit_ids[cid] = true
+				_hit_target(cand, dmg_c)
+				if vfx_layer != null:
+					vfx_layer.spawn_slash_arc(global_position + aim_dir * 32.0, aim_dir.angle(), 118.0, 1.8, glow_color)
+		if charge_active_timer <= 0.0 and vfx_layer != null:
+			vfx_layer.spawn_slash_arc(global_position + aim_dir * 34.0, aim_dir.angle(), 126.0, 2.0, glow_color)
+
+	# Second strike of Boromir's Gondorian Twin-Slash Combo!
+	if combo_followup_timer > 0.0:
+		combo_followup_timer -= delta
+		if combo_followup_timer <= 0.0:
+			var t2: Node2D = combo_target if is_instance_valid(combo_target) else _pick_target()
+			if t2 != null:
+				aim_dir = (t2.global_position - global_position).normalized()
+			velocity = aim_dir * 420.0
+			attack_vis_mode = "slash"
+			attack_vis_timer = 0.34
+			AudioManager.play_sfx("heavy_slash", 0.08, -4.0)
+			if vfx_layer != null:
+				vfx_layer.spawn_slash_arc(global_position + aim_dir * 26.0, aim_dir.angle(), 146.0, 2.35, Color("#fef08a"))
+			var dmg2: float = (22.0 + float(phase) * 4.0) * 1.15
+			for cand in _all_valid_targets():
+				if global_position.distance_to(cand.global_position) <= 152.0:
+					_hit_target(cand, dmg2)
 
 	# Phase escalations
 	var hp_ratio := hp / maxf(1.0, max_hp)
@@ -162,13 +236,18 @@ func _physics_process(delta: float) -> void:
 				state_timer = 0.34
 
 		"recover":
-			velocity = velocity.move_toward(Vector2.ZERO, 900.0 * delta)
+			var decel: float = 340.0 if charge_active_timer > 0.0 else 900.0
+			velocity = velocity.move_toward(Vector2.ZERO, decel * delta)
 			move_and_slide()
+			global_position.x = clampf(global_position.x, -arena_half.x + 60.0, arena_half.x - 60.0)
+			global_position.y = clampf(global_position.y, -arena_half.y + 60.0, arena_half.y - 60.0)
 			state_timer -= delta
 			if state_timer <= 0.0:
 				state = "move"
 
 	queue_redraw()
+	if overhead_bar != null:
+		overhead_bar.queue_redraw()
 
 
 func _on_phase_change(new_phase: int) -> void:
@@ -193,12 +272,29 @@ func _on_phase_change(new_phase: int) -> void:
 		GameEvents.toast_requested.emit("* SAURON PHASE %d — THE EYE OF MORDOR BLAZES!" % new_phase, Color("#ff491c"))
 
 
+func _all_valid_targets() -> Array:
+	var out: Array = []
+	if is_instance_valid(hero_ref) and float(hero_ref.get("hp")) > 0.0:
+		out.append(hero_ref)
+	for a in allies_ref:
+		if is_instance_valid(a) and bool(a.get("alive")):
+			out.append(a)
+	return out
+
+
 func _pick_target() -> Node2D:
-	if boss_id == "boromir" and aggro_hero_timer <= 0.0:
+	# Boromir actively fights the Hero when aggroed or nearby, otherwise pressures Frodo & Sam!
+	if boss_id == "boromir":
+		var hero_valid: bool = is_instance_valid(hero_ref) and float(hero_ref.get("hp")) > 0.0
+		if hero_valid and (aggro_hero_timer > 0.0 or global_position.distance_to(hero_ref.global_position) < 290.0):
+			return hero_ref
 		for a in allies_ref:
-			if is_instance_valid(a) and a.get("alive"):
+			if is_instance_valid(a) and bool(a.get("alive")):
 				return a
-	if is_instance_valid(hero_ref) and hero_ref.get("hp") > 0:
+		if hero_valid:
+			return hero_ref
+		return null
+	if is_instance_valid(hero_ref) and float(hero_ref.get("hp")) > 0.0:
 		return hero_ref
 	return null
 
@@ -209,7 +305,10 @@ func _begin_boss_attack(target: Node2D, dir: Vector2, dist: float) -> void:
 	var pool: Array[String] = []
 	match boss_id:
 		"boromir":
-			pool = ["shield_charge", "horn_wave", "royal_cleave"] if dist < 240.0 else ["shield_charge", "javelin_fan"]
+			if dist < 165.0:
+				pool = ["sword_combo", "whirlwind_cleave", "horn_wave", "sword_combo"]
+			else:
+				pool = ["boromir_bow_shot", "boromir_bow_shot", "shield_charge", "horn_wave"]
 		"nazgul":
 			pool = ["morgul_blink", "wraith_nova", "shadow_spiral"]
 		"saruman":
@@ -217,32 +316,70 @@ func _begin_boss_attack(target: Node2D, dir: Vector2, dist: float) -> void:
 		"sauron":
 			pool = ["mace_quake", "lidless_eye", "mordor_spiral", "shadow_ambush"]
 	current_attack = pool[randi() % pool.size()]
-	telegraph_radius = 135.0 if current_attack in ["horn_wave", "mace_quake", "orthanc_storm", "lidless_eye"] else 95.0
+	telegraph_radius = 158.0 if current_attack in ["horn_wave", "whirlwind_cleave", "mace_quake", "orthanc_storm", "lidless_eye"] else 108.0
+	if boss_id == "boromir":
+		boromir_bow_mode = (current_attack == "boromir_bow_shot")
+		if weapon_sprite != null:
+			weapon_sprite.sprite_frames = bow_weapon_frames if (boromir_bow_mode and bow_weapon_frames != null) else primary_weapon_frames
+		attack_vis_mode = "shoot" if boromir_bow_mode else "slash"
+	else:
+		attack_vis_mode = "cast" if boss_id in ["saruman", "nazgul"] else "slash"
 	state = "windup"
-	state_timer = 0.44 if phase == 1 else 0.36
-	attack_cd = maxf(0.85, 1.55 - float(phase - 1) * 0.22)
+	state_timer = 0.40 if phase == 1 else 0.32
+	attack_cd = maxf(0.80, 1.42 - float(phase - 1) * 0.22)
 
 
 func _execute_boss_attack(target: Node2D) -> void:
 	if not is_instance_valid(target):
 		return
-	var dmg: float = 24.0 + float(phase) * 4.0
+	aim_dir = (target.global_position - global_position).normalized()
+	var dmg: float = 22.0 + float(phase) * 4.0
 	if boss_id == "sauron":
 		dmg += 8.0
 	elif boss_id == "saruman":
 		dmg += 5.0
+	attack_vis_timer = 0.36
 
 	match current_attack:
-		"shield_charge":
-			velocity = aim_dir * 720.0
-			if global_position.distance_to(target.global_position) <= 108.0:
-				_hit_target(target, dmg * 1.15)
+		"sword_combo":
+			velocity = aim_dir * 450.0
+			AudioManager.play_sfx("slash", 0.08, -4.0)
 			if vfx_layer != null:
-				vfx_layer.spawn_slash_arc(global_position + aim_dir * 30.0, aim_dir.angle(), 98.0, 1.5, glow_color)
+				vfx_layer.spawn_slash_arc(global_position + aim_dir * 28.0, aim_dir.angle(), 138.0, 2.1, glow_color)
+			for cand in _all_valid_targets():
+				if global_position.distance_to(cand.global_position) <= 148.0:
+					_hit_target(cand, dmg)
+			combo_target = target
+			combo_followup_timer = 0.24
+		"whirlwind_cleave":
+			AudioManager.play_sfx("heavy_slash", 0.06, -3.0)
+			var rad := 162.0
+			if vfx_layer != null:
+				vfx_layer.spawn_ring(global_position, rad, glow_color, 7.0, 0.42)
+				vfx_layer.spawn_slash_arc(global_position, aim_dir.angle(), rad, TAU * 0.94, Color("#fef08a"))
+			for cand in _all_valid_targets():
+				if global_position.distance_to(cand.global_position) <= rad:
+					_hit_target(cand, dmg * 1.2)
+		"boromir_bow_shot":
+			AudioManager.play_sfx("arrow", 0.06, -3.0)
+			var cnt := 5 if phase >= 2 else 3
+			var spread := 0.56 if phase >= 2 else 0.42
+			for i in range(cnt):
+				var frac := float(i) / float(maxi(1, cnt - 1)) - 0.5
+				_fire_arrow(aim_dir.rotated(frac * spread), 610.0, dmg * 0.85)
+		"shield_charge":
+			velocity = aim_dir * 700.0
+			charge_active_timer = 0.42
+			charge_hit_ids.clear()
+			state_timer = 0.46
+			AudioManager.play_sfx("heavy_slash", 0.08, -4.0)
+			if vfx_layer != null:
+				vfx_layer.spawn_slash_arc(global_position + aim_dir * 32.0, aim_dir.angle(), 118.0, 1.7, glow_color)
 		"royal_cleave", "mace_quake":
-			var rad := 148.0 if current_attack == "mace_quake" else 112.0
-			if global_position.distance_to(target.global_position) <= rad:
-				_hit_target(target, dmg * 1.25)
+			var rad := 148.0 if current_attack == "mace_quake" else 132.0
+			for cand in _all_valid_targets():
+				if global_position.distance_to(cand.global_position) <= rad:
+					_hit_target(cand, dmg * 1.25)
 			if vfx_layer != null:
 				vfx_layer.spawn_ring(global_position, rad, glow_color, 7.0, 0.45)
 			if current_attack == "mace_quake":
@@ -252,11 +389,12 @@ func _execute_boss_attack(target: Node2D) -> void:
 		"horn_wave":
 			AudioManager.play_sfx("boss_roar", 0.05, -5.0)
 			if vfx_layer != null:
-				vfx_layer.spawn_ring(global_position, 155.0, Color("#fde047"), 6.0, 0.48)
-			if global_position.distance_to(target.global_position) <= 155.0:
-				_hit_target(target, dmg)
-			for i in range(6):
-				_fire_proj(Vector2.from_angle(TAU * float(i) / 6.0), 390.0, dmg * 0.78, false)
+				vfx_layer.spawn_ring(global_position, 178.0, Color("#fde047"), 6.0, 0.48)
+			for cand in _all_valid_targets():
+				if global_position.distance_to(cand.global_position) <= 178.0:
+					_hit_target(cand, dmg)
+			for i in range(8):
+				_fire_proj(Vector2.from_angle(TAU * float(i) / 8.0), 410.0, dmg * 0.78, false)
 		"javelin_fan", "fire_fan":
 			var cnt := 5 if phase >= 2 else 3
 			for i in range(cnt):
@@ -286,6 +424,24 @@ func _execute_boss_attack(target: Node2D) -> void:
 			for i in range(spokes):
 				var ang := spiral_angle + TAU * float(i) / float(spokes)
 				_fire_proj(Vector2.from_angle(ang), 430.0 if boss_id == "sauron" else 390.0, dmg * 0.82, false)
+
+
+func _fire_arrow(dir: Vector2, spd: float, dmg: float) -> void:
+	if projectile_mgr == null:
+		return
+	projectile_mgr.spawn_projectile({
+		"pos": global_position + dir * (boss_radius + 10.0),
+		"vel": dir.normalized() * spd,
+		"damage": dmg,
+		"radius": 9.0,
+		"color": Color("#fbbf24"),
+		"accent": Color("#fef3c7"),
+		"shape": "enemy_arrow",
+		"kind": "enemy_arrow",
+		"from_enemy": true,
+		"homing": false,
+		"life": 2.4,
+	})
 
 
 func _fire_proj(dir: Vector2, spd: float, dmg: float, homing: bool) -> void:
@@ -362,11 +518,13 @@ func _draw() -> void:
 	var r := boss_radius
 
 	if state == "windup":
-		var frac := 1.0 - clampf(state_timer / 0.42, 0.0, 1.0)
+		var frac := 1.0 - clampf(state_timer / 0.40, 0.0, 1.0)
 		if current_attack in ["orthanc_storm", "lidless_eye"]:
 			var tp := telegraph_pos - global_position
 			draw_circle(tp, telegraph_radius * frac, Color(glow_color.r, glow_color.g, glow_color.b, 0.22))
 			draw_arc(tp, telegraph_radius, 0.0, TAU, 36, Color("#ff491c", 0.92), 3.0, true)
+		elif current_attack in ["boromir_bow_shot", "shield_charge"]:
+			draw_line(Vector2.ZERO, aim_dir * (260.0 if current_attack == "boromir_bow_shot" else 210.0), Color("#ff491c", 0.50 + frac * 0.45), 3.5, true)
 		else:
 			draw_circle(Vector2.ZERO, telegraph_radius * frac, Color(glow_color.r, glow_color.g, glow_color.b, 0.22))
 			draw_arc(Vector2.ZERO, telegraph_radius, 0.0, TAU, 36, glow_color, 3.0, true)
@@ -380,10 +538,11 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, r + 18.0, 0.0, TAU, 36, Color("#ffe082", 0.95), 4.0, true)
 
 	if anim_sprite != null:
-		var dir_str := LPC.angle_to_dir(aim_dir.angle() if state == "windup" else (velocity.angle() if velocity.length() > 10.0 else aim_dir.angle()))
+		var look_ang := aim_dir.angle() if (state == "windup" or attack_vis_timer > 0.0) else (velocity.angle() if velocity.length() > 10.0 else aim_dir.angle())
+		var dir_str := LPC.angle_to_dir(look_ang)
 		var want_a := "idle_" + dir_str
-		if state == "windup":
-			want_a = ("cast_" if boss_id in ["saruman", "nazgul"] else "slash_") + dir_str
+		if state == "windup" or attack_vis_timer > 0.0:
+			want_a = attack_vis_mode + "_" + dir_str
 		elif velocity.length() > 10.0:
 			want_a = "walk_" + dir_str
 		if current_anim_name != want_a or not anim_sprite.is_playing():

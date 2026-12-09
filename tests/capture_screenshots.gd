@@ -1,11 +1,13 @@
 extends SceneTree
-## Renders 1280x720 Metal screenshots verifying all 4 new gameplay & UI upgrades:
-## 1) Zero-scroll Two-Column Armory Hover-Inspector Modal
-## 2) Zero-scroll Two-Column Mirror of Galadriel Hover-Inspector Modal
-## 3) Act I Moria Combat: Legolas drawing hand-wielded Bow + curious room discovery objects
-## 4) Act I Moria Combat: Aragorn mid-slash gripping hand-wielded Longsword
-## 5) Room-Cleared Celebration Banner + Golden Firework Bursts (right before auto Boon Draft)
+## Renders 1280x720 Metal screenshots verifying ALL 7 new visual & gameplay upgrades:
+## 1) First-game-style Armory of Rivendell (7-col grid + 3 stat chips + gold-border kit list)
+## 2) First-game-style Mirror of Galadriel (Hero switcher + banner + 4x2 all 8 rich cards w/ rank pips)
+## 3) Compact Vertical Left HUD + Big Enemy / Mini-Boss Overhead HP Bar + Friendly Mountain Troll & Great Eagles!
+## 4) Corrupted Boromir Boss Battle firing feathered Longbow arrows + swinging sword!
+## 5) LOTR Illuminated Parchment Scrolls Boon Draft with Tolkien Uncial lettering!
+## 6) Middle-earth Cast Power Keep vs. Replace Scroll Modal!
 
+const RunCatalog := preload("res://src/data/RunCatalog.gd")
 const OUT_DIR := "/Users/pedroviana/.gemini/antigravity/brain/e1b6e7ea-53e5-4e8d-a31a-4d5988c4e78e/scratch"
 var _step: int = 0
 var _wait: int = 0
@@ -14,7 +16,7 @@ var _main: Node2D = null
 
 func _process(_delta: float) -> bool:
 	_wait += 1
-	if _wait < 20:
+	if _wait < 18:
 		return false
 	_wait = 0
 
@@ -24,10 +26,12 @@ func _process(_delta: float) -> bool:
 			save_mgr.create_new_slot(3)
 			save_mgr.current_save["selected_hero_id"] = "aragorn"
 			save_mgr.current_save["selected_weapon_id"] = "sword"
-			save_mgr.current_save["mithril"] = 250
+			save_mgr.current_save["mithril"] = 280
 			save_mgr.current_save["onboarding"]["intro_seen"] = true
 			save_mgr.current_save["onboarding"]["picked_hero"] = true
 			save_mgr.current_save["onboarding"]["picked_weapon"] = true
+			save_mgr.set_hero_skill_rank("aragorn", "athelas_lore", 2)
+			save_mgr.set_hero_skill_rank("aragorn", "line_of_elendil", 1)
 			save_mgr.persist()
 			_main = load("res://src/Main.gd").new()
 			root.add_child(_main)
@@ -36,11 +40,11 @@ func _process(_delta: float) -> bool:
 			_main.hub_ui.open_weapons_modal()
 			_step = 1
 		1:
-			_save_shot("v2_01_armory_hover.png")
+			_save_shot("v3_01_armory_first_game.png")
 			_main.hub_ui.open_mirror_modal()
 			_step = 2
 		2:
-			_save_shot("v2_02_mirror_hover.png")
+			_save_shot("v3_02_mirror_first_game.png")
 			_main.hub_ui.close_modal()
 			var save_mgr2: Node = root.get_node("SaveManager")
 			save_mgr2.current_save["selected_hero_id"] = "legolas"
@@ -49,50 +53,50 @@ func _process(_delta: float) -> bool:
 			_step = 3
 		3:
 			var run: Node2D = _main.run_scene
-			run.hero.global_position = Vector2(-60.0, 110.0)
-			run.hero.aim_angle = 0.0
+			run.start_chamber(0, 2, "combat") # Includes Crowned Mini-Boss (big enemy HP bar!)
+			run.hero.global_position = Vector2(-40.0, -140.0)
+			run.hero.aim_angle = -PI * 0.5
+			run.hero.equip_cast_power(RunCatalog.get_cast_power("troll_ally"))
+			run.hero._perform_cast()
+			run._execute_cast_power(RunCatalog.get_cast_power("great_eagles"), run.hero.global_position, 0.0)
+			run._update_power_effects(0.25)
 			_step = 4
 		4:
-			var run_b: Node2D = _main.run_scene
-			run_b.hero.attack_anim = 0.30
-			run_b.hero.aim_angle = 0.0
-			run_b.hero._perform_primary_attack()
-			run_b.hero._update_visual_animation(0.01)
-			run_b.hero.anim_sprite.pause()
-			run_b.hero.anim_sprite.frame = 6
-			run_b.hero.weapon_sprite.pause()
-			run_b.hero.weapon_sprite.frame = 6
-			run_b.projectile_mgr._physics_process(0.05)
-			_save_shot("v2_03_legolas_bow_hands.png")
-			run_b.hero.apply_loadout("aragorn", "sword", run_b.hero.mods)
-			run_b.hero.global_position = Vector2(20.0, 80.0)
-			run_b.hero.aim_angle = 0.0
+			_save_shot("v3_03_compact_hud_troll_eagles.png")
+			var run2: Node2D = _main.run_scene
+			run2.start_chamber(0, 4, "boss")
+			run2.hero.global_position = Vector2(0.0, 90.0)
 			_step = 5
 		5:
-			var run2: Node2D = _main.run_scene
-			run2.hero.attack_anim = 0.30
-			run2.hero.aim_angle = 0.0
-			run2.hero._perform_primary_attack()
-			run2.hero._update_visual_animation(0.01)
-			run2.hero.anim_sprite.pause()
-			run2.hero.anim_sprite.frame = 3
-			run2.hero.weapon_sprite.pause()
-			run2.hero.weapon_sprite.frame = 3
-			_save_shot("v2_04_aragorn_sword_hands.png")
-			var run3: Node2D = _main.run_scene
-			run3.pending_waves.clear()
-			for e in run3.active_enemies.duplicate():
-				if is_instance_valid(e):
-					e.take_hit(99999.0, false, Color.WHITE, "shot", 0.0)
-			run3._cleanup_lists()
-			run3._on_combat_room_cleared()
+			var run_b: Node2D = _main.run_scene
+			if not run_b.active_bosses.is_empty():
+				var bor: CharacterBody2D = run_b.active_bosses[0]
+				bor.global_position = Vector2(-120.0, -80.0)
+				bor.aim_dir = (run_b.hero.global_position - bor.global_position).normalized()
+				bor.boromir_bow_mode = true
+				if bor.weapon_sprite != null and bor.bow_weapon_frames != null:
+					bor.weapon_sprite.sprite_frames = bor.bow_weapon_frames
+				bor.attack_vis_mode = "shoot"
+				bor.attack_vis_timer = 0.4
+				bor.current_attack = "boromir_bow_shot"
+				bor._execute_boss_attack(run_b.hero)
+				run_b.projectile_mgr._physics_process(0.14)
+				bor.queue_redraw()
+			_save_shot("v3_04_boromir_arrows.png")
+			run_b.open_boon_draft()
 			_step = 6
 		6:
-			_save_shot("v2_05_room_celebration.png")
+			_save_shot("v3_05_boon_scrolls.png")
+			var run_p: Node2D = _main.run_scene
+			run_p.hero.equip_cast_power(RunCatalog.get_cast_power("troll_ally"))
+			run_p.offer_cast_power(RunCatalog.get_cast_power("great_eagles"), "MINI-BOSS RELIC DROP")
+			_step = 7
+		7:
+			_save_shot("v3_06_power_swap_scroll.png")
 			var save_mgr3: Node = root.get_node("SaveManager")
 			save_mgr3.delete_slot(3)
 			save_mgr3.set_active_slot(1)
-			print("V2_SCREENSHOTS_DONE")
+			print("V3_SCREENSHOTS_DONE")
 			quit(0)
 			return true
 	return false

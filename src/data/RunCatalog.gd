@@ -282,6 +282,88 @@ const CORE_BOONS: Array[Dictionary] = [
 ]
 
 # ==============================================================================
+# 8 EQUIPPABLE MIDDLE-EARTH CAST POWERS (Q) — FOUND IN ROOMS, MINI-BOSSES & BOONS
+# ==============================================================================
+const CAST_POWERS: Array[Dictionary] = [
+	{
+		"id": "troll_ally", "icon": "[T]", "name": "Mountain Troll Ally", "short_name": "Troll Ally",
+		"epithet": "SUMMON • 5.5s ALLIED STONE-TROLL", "cd": 14.0, "duration": 5.5, "base_dmg": 82.0,
+		"color": Color("#86efac"), "giver": "treebeard",
+		"summary": "Summons a friendly Mountain Troll for 5.5s to smash enemies with seismic hammer blows.",
+		"desc": "Calls an armored friendly Mountain Troll onto the battlefield for 5.5 seconds. It charges enemies and slams the floor for heavy AoE damage, shockwaves, and stun!"
+	},
+	{
+		"id": "great_eagles", "icon": "[E]", "name": "Great Eagles of Manwë", "short_name": "Great Eagles",
+		"epithet": "SUMMON • SWOOP OF GWAIHIR", "cd": 11.5, "duration": 4.5, "base_dmg": 58.0,
+		"color": Color("#fde047"), "giver": "varda",
+		"summary": "Summons 3 Great Eagles (like Gandalf calls) that dive-bomb foes for 4.5s & shield you.",
+		"desc": "Three Great Eagles of the Misty Mountains swoop across the chamber for 4.5s, raking enemies with razor talons, knocking foes back, and granting +16 Shield!"
+	},
+	{
+		"id": "wizard_blast", "icon": "[*]", "name": "White Council Arcane Blast", "short_name": "Wizard Blast",
+		"epithet": "ARCANE • WRATH OF THE ISTARI", "cd": 12.0, "duration": 1.2, "base_dmg": 132.0,
+		"color": Color("#7dd3fc"), "giver": "elrond",
+		"summary": "Spectral wizard allies unleash a massive converging arcane detonation burning all nearby foes.",
+		"desc": "Spectral forms of Gandalf & Radagast appear beside you and channel twin rays into a colossal 255px star-fire blast, shattering armor and igniting every foe caught inside!"
+	},
+	{
+		"id": "ent_roots", "icon": "[F]", "name": "Awakening of Fangorn", "short_name": "Ent Roots",
+		"epithet": "NATURE • MARCH OF THE ENTS", "cd": 13.0, "duration": 2.6, "base_dmg": 90.0,
+		"color": Color("#4ade80"), "giver": "treebeard",
+		"summary": "Massive Fangorn roots erupt beneath enemies, rooting them for 2.6s & healing you +14 HP.",
+		"desc": "Ancient Entish roots burst from the stone beneath nearby foes, crushing them with Fangorn boulders, stunning them for 2.6 seconds, and restoring +14 HP!"
+	},
+	{
+		"id": "rohirrim_charge", "icon": "[R]", "name": "Charge of the Rohirrim", "short_name": "Rohirrim",
+		"epithet": "VANGUARD • EORLINGAS STAMPEDE", "cd": 12.0, "duration": 1.6, "base_dmg": 112.0,
+		"color": Color("#fbbf24"), "giver": "orome",
+		"summary": "5 golden spectral Riders of Rohan thunder straight across the room trampling every enemy.",
+		"desc": "Sound the Horns of the Mark! A phalanx of 5 golden phantom Riders charges along your aim direction, trampling every foe in a wide lane with heavy knockback & flame!"
+	},
+	{
+		"id": "oathbreakers", "icon": "[G]", "name": "Oathbreakers of Dunharrow", "short_name": "Dead Army",
+		"epithet": "SUMMON • ARMY OF THE DEAD", "cd": 13.5, "duration": 5.0, "base_dmg": 46.0,
+		"color": Color("#5eead4"), "giver": "ulmo",
+		"summary": "Summons 4 spectral emerald warriors for 5s that hunt enemies and drain life back to you.",
+		"desc": "Four ghostly warriors of Dunharrow answer the King's call for 5 seconds, relentlessly pursuing enemies across the chamber and healing you +4 HP on every strike!"
+	},
+	{
+		"id": "phial_starlight", "icon": "[P]", "name": "Phial of Galadriel", "short_name": "Phial Light",
+		"epithet": "RELIC • LIGHT OF EÄRENDIL", "cd": 15.0, "duration": 1.0, "base_dmg": 96.0,
+		"color": Color("#bae6fd"), "giver": "varda",
+		"summary": "Massive 320px starlight nova erasing ALL enemy projectiles, chilling foes & restoring +20 HP/+30 Shield.",
+		"desc": "Hold aloft the Star-Glass of Lórien! Vaporizes every enemy projectile in the room, chills and sears shadow foes across 320px, and grants +20 HP & +30 Shield!"
+	},
+	{
+		"id": "horn_of_helm", "icon": "[H]", "name": "Horn of Helm Hammerhand", "short_name": "Horn of Helm",
+		"epithet": "WAR-CRY • THUNDER OF THE DEEP", "cd": 11.0, "duration": 5.0, "base_dmg": 78.0,
+		"color": Color("#fb923c"), "giver": "aule",
+		"summary": "3 golden shockwaves stun nearby enemies for 2s & surge you with +35% Fury for 5 seconds.",
+		"desc": "Blow the Great Horn of Helm's Deep! Unleashes triple expanding shockwaves (260px) that stun foes for 2.0s, shred armor, and grant +35% Attack Speed & Crit Fury for 5s!"
+	},
+]
+
+
+static func get_cast_power(pid: String) -> Dictionary:
+	for p in CAST_POWERS:
+		if String(p["id"]) == pid:
+			return p.duplicate(true)
+	return CAST_POWERS[0].duplicate(true)
+
+
+static func pick_random_cast_power(exclude_id: String = "") -> Dictionary:
+	var pool: Array[Dictionary] = []
+	for p in CAST_POWERS:
+		if String(p["id"]) != exclude_id:
+			pool.append(p)
+	if pool.is_empty():
+		pool = CAST_POWERS.duplicate()
+	var chosen: Dictionary = pool[randi() % pool.size()].duplicate(true)
+	chosen["rank"] = 1
+	return chosen
+
+
+# ==============================================================================
 # 3 HOBBIT CAMPS & ACT-SCALED MERRY & PIPPIN SHIRE SHOP
 # ==============================================================================
 const HOBBIT_ENCOUNTERS: Array[Dictionary] = [
@@ -470,7 +552,7 @@ static func roll_rarity(rarity_bonus: float = 0.0) -> Dictionary:
 	return RARITIES[0]
 
 
-static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "") -> Dictionary:
+static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "", equipped_power: Dictionary = {}) -> Dictionary:
 	var giver: Dictionary = BOON_GIVERS[randi() % BOON_GIVERS.size()]
 	if not force_giver_id.is_empty():
 		for g in BOON_GIVERS:
@@ -523,6 +605,31 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 				picked_ids[String(item["id"])] = true
 				break
 
+	# 2b) ~42% chance to offer a Middle-earth Cast Power Scroll (new power or upgrade to equipped power!)
+	if picked.size() < 3 and randf() < 0.42:
+		var offer_upgrade: bool = (not equipped_power.is_empty()) and int(equipped_power.get("rank", 1)) < 3 and randf() < 0.45
+		var p_def: Dictionary = get_cast_power(String(equipped_power.get("id", ""))) if offer_upgrade else pick_random_cast_power(String(equipped_power.get("id", "")))
+		var cur_pr: int = int(equipped_power.get("rank", 1)) if offer_upgrade else 0
+		var next_pr: int = cur_pr + 1
+		var p_boon: Dictionary = {
+			"id": "cast_power_" + String(p_def["id"]),
+			"kind": "cast_power",
+			"cast_power_id": String(p_def["id"]),
+			"giver": String(p_def.get("giver", giver["id"])),
+			"name": String(p_def["name"]),
+			"slot": "Middle-earth Cast Power (Q)",
+			"exclusive": "cast_power",
+			"max_rank": 3,
+			"effects": [],
+			"desc": String(p_def["desc"]),
+			"power_def": p_def,
+			"power_cur_rank": cur_pr,
+			"power_next_rank": next_pr,
+			"power_replaces": String(equipped_power.get("name", "")) if (not offer_upgrade and not equipped_power.is_empty()) else "",
+		}
+		picked.append(p_boon)
+		picked_ids[String(p_boon["id"])] = true
+
 	# 3) Fill remaining slots up to 3
 	for item in pool:
 		if picked.size() >= 3:
@@ -542,10 +649,22 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 		var next_r: int = cur_r + 1
 		var ex_group: String = String(raw.get("exclusive", ""))
 		var replaces_name: String = ""
-		if not ex_group.is_empty() and active_exclusives.has(ex_group) and cur_r == 0:
+		if String(raw.get("kind", "")) == "cast_power":
+			rarity = RARITIES[2] if int(raw.get("power_cur_rank", 0)) == 0 else RARITIES[3]
+			cur_r = int(raw.get("power_cur_rank", 0))
+			next_r = int(raw.get("power_next_rank", 1))
+			replaces_name = String(raw.get("power_replaces", ""))
+		elif not ex_group.is_empty() and active_exclusives.has(ex_group) and cur_r == 0:
 			replaces_name = String(active_exclusives[ex_group])
 		var scale: float = float(rarity["scale"])
 		var rows: Array[Dictionary] = []
+		if String(raw.get("kind", "")) == "cast_power":
+			var pdef: Dictionary = raw.get("power_def", {})
+			var base_d: float = float(pdef.get("base_dmg", 80.0))
+			var curr_d: int = int(round(base_d * (1.0 + float(cur_r - 1) * 0.28))) if cur_r > 0 else 0
+			var next_d: int = int(round(base_d * (1.0 + float(next_r - 1) * 0.28)))
+			rows.append({"label": "Power Potency", "curr": ("%d DMG" % curr_d) if cur_r > 0 else "None", "next": "%d DMG" % next_d, "delta": "+28% Rank" if cur_r > 0 else "Lv.1 Power"})
+			rows.append({"label": "Cooldown (Q)", "curr": "%.1fs" % float(pdef.get("cd", 12.0)), "next": "%.1fs" % float(pdef.get("cd", 12.0)), "delta": String(pdef.get("epithet", ""))})
 		for eff in raw.get("effects", []):
 			var base_v: float = float(eff["val"]) * scale
 			var is_pct: bool = bool(eff.get("pct", false))

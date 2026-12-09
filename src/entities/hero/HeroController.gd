@@ -10,6 +10,9 @@ const LPC := preload("res://src/world/LPCSpriteHelper.gd")
 signal hero_died()
 signal hero_damaged(amount: int)
 signal ring_toggled(active: bool)
+signal cast_power_triggered(power: Dictionary, origin: Vector2, aim_ang: float)
+
+var equipped_cast_power: Dictionary = {}
 
 var hero_data: Dictionary = {}
 var weapon_data: Dictionary = {}
@@ -575,41 +578,38 @@ func _perform_charged_attack() -> void:
 		vfx_layer.spawn_text(global_position + Vector2(0, -60), "CHARGED STRIKE!", col, 15, true)
 
 
-func _perform_cast() -> void:
-	cast_max_cd = float(weapon_data["cast_cd"]) * float(mods.get("cast_cd_mult", 1.0)) * (0.85 if hero_data["id"] == "gandalf" else 1.0)
-	cast_cd = cast_max_cd
-	var dmg := float(weapon_data["cast_dmg"]) * float(affinity_data["dmg_mult"]) * float(mods.get("cast_dmg_mult", 1.0)) * (2.2 if ring_active else 1.0)
-	var col: Color = hero_data["accent"]
-	var wid := String(weapon_data["id"])
-	AudioManager.play_sfx("magic", 0.06, -5.0)
+func equip_cast_power(power: Dictionary) -> void:
+	equipped_cast_power = power.duplicate(true)
+	cast_cd = 0.0
+	cast_max_cd = maxf(4.0, float(equipped_cast_power.get("cd", 12.0)) * float(mods.get("cast_cd_mult", 1.0)))
+	GameEvents.cast_power_changed.emit(equipped_cast_power)
 
-	if proj_manager != null:
-		if wid == "axe" or wid == "hammer":
-			proj_manager.spawn_projectile({
-				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 22.0,
-				"angle": aim_angle, "speed": 640.0, "damage": dmg,
-				"color": col, "accent": Color.WHITE, "shape": "axe", "boomerang": wid == "axe",
-				"explosive_radius": 100.0 if wid == "hammer" else 0.0, "pierce": 6, "radius": 15.0, "life": 1.15, "source": "cast",
-			})
-		elif wid == "spear" or wid == "scimitar":
-			proj_manager.spawn_projectile({
-				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 22.0,
-				"angle": aim_angle, "speed": 840.0, "damage": dmg * 1.1,
-				"color": col, "accent": Color.WHITE, "shape": "spear", "pierce": 5, "radius": 13.0, "life": 0.9, "source": "cast",
-			})
+
+func _perform_cast() -> void:
+	if equipped_cast_power.is_empty():
+		if is_hub_mode:
+			cast_max_cd = 4.0
+			cast_cd = 4.0
+			AudioManager.play_sfx("magic", 0.06, -5.0)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(global_position, 140.0, Color("#7dd3fc"), 0.35, 6.0)
+				vfx_layer.spawn_text(global_position + Vector2(0, -64), "FIND MIDDLE-EARTH POWERS IN ROOMS!", Color("#7dd3fc"), 14, true)
+			_hit_enemies_area(global_position, 150.0, 55.0, Color("#7dd3fc"), "cast", false, 180.0, 0.3)
 		else:
-			var count := 3 + int(mods.get("bonus_projectiles", 0))
-			for i in range(count):
-				var off := (float(i) - float(count - 1) * 0.5) * 0.22
-				proj_manager.spawn_projectile({
-					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 20.0,
-					"angle": aim_angle + off, "speed": 720.0, "damage": dmg,
-					"color": col, "accent": Color.WHITE,
-					"shape": "knife" if weapon_data["group"] == "swords" or weapon_data["group"] == "bows" else "orb",
-					"homing": weapon_data["group"] == "magic", "pierce": 2, "radius": 11.0, "life": 0.9, "source": "cast",
-				})
+			cast_cd = 0.45
+			GameEvents.toast_requested.emit("No Middle-earth Power equipped yet! Search rooms or slay Mini-Bosses to find one.", Color("#7dd3fc"))
+		return
+
+	var base_cd: float = float(equipped_cast_power.get("cd", 12.0))
+	cast_max_cd = maxf(4.5, base_cd * float(mods.get("cast_cd_mult", 1.0)) * (0.86 if String(hero_data.get("id", "")) == "gandalf" else 1.0))
+	cast_cd = cast_max_cd
+	attack_anim = 0.30
+	AudioManager.play_sfx("boon", 0.05, -3.0)
+	var col: Color = equipped_cast_power.get("color", Color("#7dd3fc"))
 	if vfx_layer != null:
-		vfx_layer.spawn_shockwave(global_position, 92.0, col, 0.28, 4.5)
+		vfx_layer.spawn_shockwave(global_position, 118.0, col, 0.32, 5.5)
+		vfx_layer.spawn_text(global_position + Vector2(0, -72), "%s!" % String(equipped_cast_power.get("name", "POWER")).to_upper(), col, 16, true)
+	cast_power_triggered.emit(equipped_cast_power, global_position, aim_angle)
 
 
 func _perform_signature_special() -> void:
