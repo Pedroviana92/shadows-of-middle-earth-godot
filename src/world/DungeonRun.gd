@@ -29,6 +29,11 @@ var floor_layer: Node2D
 var brazier_lights: Array[PointLight2D] = []
 var hit_stop_timer: float = 0.0
 var camera_trauma: float = 0.0
+var celebration_timer: float = 0.0
+var celebration_firework_tick: float = 0.0
+var celebration_color: Color = Color("#fde047")
+var pending_auto_boon_timer: float = 0.0
+var pending_auto_boon_giver: Dictionary = {}
 
 # Run State
 var act_index: int = 0
@@ -165,6 +170,22 @@ func _process(delta: float) -> void:
 
 	_time += delta
 	run_time += delta
+	# Joyful Room-Clear & Boss-Victory Fireworks + Auto-Open Boon Draft!
+	if celebration_timer > 0.0:
+		celebration_timer = maxf(0.0, celebration_timer - delta)
+		celebration_firework_tick -= delta
+		if celebration_firework_tick <= 0.0 and is_instance_valid(hero) and vfx_layer != null:
+			celebration_firework_tick = 0.28
+			var off := Vector2(randf_range(-240.0, 240.0), randf_range(-160.0, 120.0))
+			var burst_col := celebration_color if randf() < 0.55 else Color("#fde047")
+			vfx_layer.spawn_burst(hero.global_position + off, burst_col, 16, 210.0, 4.5, 0.55)
+			vfx_layer.spawn_shockwave(hero.global_position + off, 95.0, burst_col, 0.42, 4.0)
+	if pending_auto_boon_timer > 0.0:
+		pending_auto_boon_timer -= delta
+		if pending_auto_boon_timer <= 0.0 and not boon_claimed and not run_over:
+			var g := pending_auto_boon_giver
+			pending_auto_boon_giver = {}
+			open_boon_draft(g)
 	for i in range(brazier_lights.size()):
 		if is_instance_valid(brazier_lights[i]):
 			brazier_lights[i].energy = 1.45 + sin(_time * 9.5 + float(i) * 1.9) * 0.25
@@ -283,6 +304,9 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 	brazier_lights.clear()
 	hit_stop_timer = 0.0
 	camera_trauma = 0.0
+	celebration_timer = 0.0
+	pending_auto_boon_timer = 0.0
+	pending_auto_boon_giver = {}
 
 	# Record best act reached
 	var stats: Dictionary = SaveManager.current_save.get("stats", {})
@@ -402,12 +426,8 @@ func _build_chamber_geometry(kind: String) -> void:
 			{"pos": Vector2(-680.0, -140.0), "hp": 25.0, "alive": true, "type": b_type},
 			{"pos": Vector2(680.0, -140.0), "hp": 25.0, "alive": true, "type": b_type},
 		]
-		# Discoverable Hidden Treasure Caches!
-		caches = [
-			{"pos": Vector2(-810.0, -490.0), "type": "gold_chest", "opened": false, "label": "Open Dwarven Chest"},
-			{"pos": Vector2(810.0, -490.0), "type": "lembas_cache", "opened": false, "label": "Claim Lembas Cache"},
-			{"pos": Vector2(810.0, 470.0), "type": "mithril_cache", "opened": false, "label": "Mine Mithril Vein"},
-		]
+		# Randomized Curious Environmental Discovery Objects (Chests, Crates, Runestones, Relics, Ore Veins, Satchels!)
+		caches = _generate_curious_caches(kind)
 		braziers = [Vector2(-640.0, -440.0), Vector2(640.0, -440.0), Vector2(-640.0, 440.0), Vector2(640.0, 440.0), Vector2(-190.0, -480.0), Vector2(190.0, -480.0)]
 	elif kind == "boss":
 		pillars = [
@@ -418,7 +438,7 @@ func _build_chamber_geometry(kind: String) -> void:
 			{"pos": Vector2(-560.0, 0.0), "hp": 25.0, "alive": true, "type": "oil_barrel" if act_index < 2 else "magma_crystal"},
 			{"pos": Vector2(560.0, 0.0), "hp": 25.0, "alive": true, "type": "oil_barrel" if act_index < 2 else "magma_crystal"},
 		]
-		caches = [{"pos": Vector2(-650.0, 290.0), "type": "lembas_cache", "opened": false, "label": "Claim Lembas Cache"}]
+		caches = _generate_curious_caches(kind)
 		braziers = [Vector2(-590.0, -310.0), Vector2(590.0, -310.0), Vector2(-590.0, 310.0), Vector2(590.0, 310.0)]
 	else:
 		# Peaceful Hobbit Camp or Merry & Pippin Supply Cart clearing
@@ -467,14 +487,85 @@ func _build_chamber_geometry(kind: String) -> void:
 		var c_node: Sprite2D
 		var ct := String(c["type"])
 		if ct == "gold_chest":
-			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.85, 1.85), Color("#ffe4a0"))
+			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.75, 1.75), Color("#f5d790"))
+		elif ct == "supply_crates":
+			c_node = LPC.make_pixel_sprite("barrel.png", Rect2(64, 0, 64, 64), Vector2(1.15, 1.15), Color("#b89c74"))
+		elif ct == "forgotten_urn":
+			c_node = LPC.make_pixel_sprite("inside.png", Rect2(0, 0, 64, 64), Vector2(1.05, 1.05), Color("#c4b5a0"))
+		elif ct == "runestone":
+			c_node = LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(1.15, 0.72), Color("#9fd4e8"))
 		elif ct == "lembas_cache":
-			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.75, 1.75), Color("#86efac"))
+			c_node = LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(0.70, 0.65), Color("#9ad9a8"))
 		else:
-			c_node = LPC.make_pixel_sprite("rock.png", Rect2(0, 0, 64, 64), Vector2(1.15, 1.15), Color("#7dd3fc"))
+			c_node = LPC.make_pixel_sprite("rock.png", Rect2(0, 0, 64, 64), Vector2(1.10, 1.10), Color("#8cc8e8"))
 		c_node.position = (c["pos"] as Vector2) + Vector2(0.0, -8.0)
 		arena_root.add_child(c_node)
 		c["node"] = c_node
+
+
+func _generate_curious_caches(kind: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var pool: Array[Dictionary] = [
+		{"type": "gold_chest", "label": "Pry Open Iron-Bound Strongbox"},
+		{"type": "supply_crates", "label": "Rummage Abandoned Supply Crates"},
+		{"type": "forgotten_urn", "label": "Inspect Ancient Carved Relic"},
+		{"type": "runestone", "label": "Examine Weathered Elven Runestone"},
+		{"type": "mithril_cache", "label": "Chip Glinting Mithril Vein"},
+		{"type": "lembas_cache", "label": "Search Hidden Shire Travel Bundle"},
+	]
+	pool.shuffle()
+	var want_count := 1 if kind == "boss" else (3 + (randi() % 2))
+	var chosen: Array[Dictionary] = []
+	if kind == "boss":
+		chosen.append({"type": "lembas_cache", "label": "Search Hidden Shire Travel Bundle"})
+	else:
+		for i in range(mini(want_count, pool.size())):
+			chosen.append(pool[i])
+
+	var hw := arena_half.x - 125.0
+	var hh := arena_half.y - 125.0
+	for item in chosen:
+		var placed := Vector2(randf_range(-hw, hw), randf_range(-hh, hh - 100.0))
+		for _attempt in range(28):
+			var cand := Vector2(randf_range(-hw, hw), randf_range(-hh, hh - 80.0))
+			if cand.distance_to(Vector2(0.0, arena_half.y - 125.0)) < 260.0:
+				continue
+			if cand.distance_to(Vector2(0.0, -40.0)) < 170.0:
+				continue
+			var bad := false
+			for w in walls:
+				var r := Rect2((w["pos"] as Vector2) - (w["size"] as Vector2) * 0.5 - Vector2(52.0, 52.0), (w["size"] as Vector2) + Vector2(104.0, 104.0))
+				if r.has_point(cand):
+					bad = true
+					break
+			if bad:
+				continue
+			for p in pillars:
+				if cand.distance_to(p["pos"]) < float(p["r"]) + 70.0:
+					bad = true
+					break
+			if bad:
+				continue
+			for h in hazards:
+				if cand.distance_to(h["pos"]) < float(h["r"]) + 60.0:
+					bad = true
+					break
+			if bad:
+				continue
+			for prev in out:
+				if cand.distance_to(prev["pos"]) < 260.0:
+					bad = true
+					break
+			if not bad:
+				placed = cand
+				break
+		out.append({
+			"pos": placed,
+			"type": String(item["type"]),
+			"opened": false,
+			"label": String(item["label"]),
+		})
+	return out
 
 
 func _build_pixel_floor_and_perimeter(hw: float, hh: float) -> void:
@@ -781,13 +872,37 @@ func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 	SaveManager.persist()
 
 	if boss_id == "sauron":
+		celebration_timer = 2.0
+		celebration_color = Color("#fbbf24")
 		_finish_run(true, "You shattered Sauron's dominion at Mount Doom and saved Middle-earth!")
 	else:
-		# Spawn Boss Boon Orb + Exit Portal to Next Act!
+		# Grand Boss Victory Celebration Animation -> Auto-Open Victory Boon Draft!
 		var giver: Dictionary = RunCatalog.BOON_GIVERS[randi() % RunCatalog.BOON_GIVERS.size()]
 		room_pedestal = {"kind": "boon", "pos": Vector2(0.0, -40.0), "giver": giver, "label": "Claim %s's Victory Boon" % String(giver["name"]), "color": giver["color"]}
+		_spawn_pedestal_visuals("boon", Vector2(0.0, -40.0), giver["color"])
 		_spawn_exit_doors()
-		GameEvents.toast_requested.emit("* %s VANQUISHED! +%d Mithril & +%dg!" % [String(def.get("name", "Boss")), m_gain, g_gain], Color("#fbbf24"))
+		celebration_timer = 2.35
+		celebration_firework_tick = 0.0
+		celebration_color = Color("#fbbf24")
+		pending_auto_boon_giver = giver
+		pending_auto_boon_timer = 2.15
+		add_camera_shake(12.0)
+		if is_instance_valid(hero) and vfx_layer != null:
+			vfx_layer.spawn_shockwave(hero.global_position, 240.0, Color("#fbbf24"), 0.65, 8.0)
+			vfx_layer.spawn_burst(hero.global_position, Color("#fde047"), 32, 280.0, 5.5, 0.7)
+		var chips: Array[String] = ["+%d Mithril" % m_gain, "+%dg Gold" % g_gain]
+		for u in new_unlocks:
+			chips.append(u)
+		GameEvents.celebration_requested.emit({
+			"type": "boss_victory",
+			"crest": "[K]",
+			"eyebrow": "ACT %d GUARDIAN VANQUISHED" % (act_index + 1),
+			"title": "%s DEFEATED!" % String(def.get("name", "Boss")),
+			"subtitle": "Light breaks across %s! Preparing %s's Victory Boon..." % [String(current_biome.get("short_name", "Middle-earth")), String(giver["name"])],
+			"rewards": chips,
+			"color": Color("#fbbf24"),
+			"duration": 2.3,
+		})
 
 
 func _on_hobbit_ally_fell(_ally_id: String, ally_name: String) -> void:
@@ -810,9 +925,10 @@ func _on_combat_room_cleared() -> void:
 	room_cleared = true
 	total_chambers_cleared += 1
 	var room_mithril := 4 + act_index * 2
+	var room_gold := 14 + act_index * 6
 	mithril_earned += room_mithril
-	gold += 14 + act_index * 6
-	AudioManager.play_sfx("door_open", 0.04, -5.0)
+	gold += room_gold
+	AudioManager.play_sfx("victory", 0.06, -5.0)
 	var giver: Dictionary = RunCatalog.BOON_GIVERS[randi() % RunCatalog.BOON_GIVERS.size()]
 	room_pedestal = {
 		"kind": "boon",
@@ -821,8 +937,27 @@ func _on_combat_room_cleared() -> void:
 		"label": "Accept %s's Boon" % String(giver["name"]),
 		"color": giver["color"],
 	}
+	_spawn_pedestal_visuals("boon", Vector2(0.0, -40.0), giver["color"])
 	_spawn_exit_doors()
-	GameEvents.toast_requested.emit("* Chamber Cleared! +%d Mithril — Claim your Valar Boon or choose the next door!" % room_mithril, Color("#fde047"))
+	# Joyful Room-Clear Celebration Animation -> Auto-Open Boon Draft (no need to walk to center!)
+	celebration_timer = 1.65
+	celebration_firework_tick = 0.0
+	celebration_color = giver["color"]
+	pending_auto_boon_giver = giver
+	pending_auto_boon_timer = 1.48
+	if is_instance_valid(hero) and vfx_layer != null:
+		vfx_layer.spawn_shockwave(hero.global_position, 195.0, giver["color"], 0.55, 6.5)
+		vfx_layer.spawn_burst(hero.global_position, Color("#fde047"), 24, 240.0, 4.8, 0.58)
+	GameEvents.celebration_requested.emit({
+		"type": "room_clear",
+		"crest": "*",
+		"eyebrow": "ACT %d • CHAMBER %d / 4 CLEARED" % [act_index + 1, chamber_in_act],
+		"title": "CHAMBER CLEARED!",
+		"subtitle": "%s steps forth with a Valar Blessing..." % String(giver["name"]),
+		"rewards": ["+%d Mithril" % room_mithril, "+%dg Gold" % room_gold],
+		"color": giver["color"],
+		"duration": 1.6,
+	})
 
 
 func _spawn_exit_doors() -> void:
@@ -974,21 +1109,47 @@ func trigger_nearby_interaction() -> void:
 		var ctype := String(data["type"])
 		if is_instance_valid(data.get("node")):
 			var cn: Sprite2D = data["node"]
-			if ctype in ["gold_chest", "lembas_cache"]:
+			if ctype == "gold_chest":
 				cn.texture = LPC.get_tile_atlas("chests.png", Rect2(0, 64, 32, 32))
 				cn.modulate = Color("#94a3b8")
 			else:
-				cn.modulate = Color("#475569")
+				cn.modulate = Color(0.42, 0.45, 0.50, 0.65)
 		if ctype == "gold_chest":
 			var amt := 28 + act_index * 12
 			gold += amt
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
-			GameEvents.toast_requested.emit("G: Dwarven Chest opened: +%d Gold!" % amt, Color("#fbbf24"))
+			GameEvents.toast_requested.emit("G: Iron-Bound Strongbox opened: +%d Gold!" % amt, Color("#fbbf24"))
+		elif ctype == "supply_crates":
+			var g_amt := 18 + act_index * 8
+			var h_amt := 22
+			gold += g_amt
+			hero.hp = minf(hero.max_hp, hero.hp + float(h_amt))
+			AudioManager.play_sfx("pickup", 0.06, -5.0)
+			GameEvents.toast_requested.emit("+ Supply Crates rummaged: +%dg Gold & +%d HP!" % [g_amt, h_amt], Color("#86efac"))
+		elif ctype == "forgotten_urn":
+			var sh_amt := 30 + act_index * 8
+			var g_amt := 14 + act_index * 6
+			hero.shield += float(sh_amt)
+			gold += g_amt
+			AudioManager.play_sfx("boon", 0.06, -5.0)
+			GameEvents.toast_requested.emit("[#] Ancient Relic awakened: +%d Shield & +%dg Gold!" % [sh_amt, g_amt], Color("#7dd3fc"))
+		elif ctype == "runestone":
+			var m_amt := 5 + act_index * 2
+			mithril_earned += m_amt
+			hero.max_hp += 10.0
+			hero.hp = minf(hero.max_hp, hero.hp + 15.0)
+			AudioManager.play_sfx("boon", 0.05, -5.0)
+			GameEvents.toast_requested.emit("* Elven Runestone blessing: +10 Max HP & +%d Mithril!" % m_amt, Color("#c084fc"))
 		elif ctype == "lembas_cache":
-			var heal_amt := 36
-			hero.hp = mini(hero.max_hp, hero.hp + heal_amt)
+			var heal_amt := 38
+			var g_amt := 12 + act_index * 5
+			var before_hp: float = float(hero.hp)
+			hero.hp = minf(hero.max_hp, hero.hp + float(heal_amt))
+			gold += g_amt
+			if hero.hp - before_hp < 10.0:
+				hero.shield += 18.0
 			AudioManager.play_sfx("heal", 0.05, -5.0)
-			GameEvents.toast_requested.emit("+ Lembas Cache: Restored +%d HP!" % heal_amt, Color("#4ade80"))
+			GameEvents.toast_requested.emit("+ Hidden Shire Bundle: +%d HP, +%dg Gold%s!" % [heal_amt, g_amt, " & +18 Shield" if (hero.hp - before_hp < 10.0) else ""], Color("#4ade80"))
 		elif ctype == "mithril_cache":
 			var m_amt := 7 + act_index * 2
 			mithril_earned += m_amt
@@ -1216,14 +1377,19 @@ func _draw() -> void:
 		draw_circle(bpos + Vector2(0.0, -34.0), 6.5 * spark_p, Color("#ff7024", 0.78))
 		draw_circle(bpos + Vector2(0.0, -34.0), 3.0, Color("#fef08a"))
 
-	# Subtle shimmer halo on unopened treasure caches
+	# Subtle curiosity glint on undiscovered environmental caches (reveals warm highlight when player approaches!)
 	for c in caches:
 		if bool(c["opened"]):
 			continue
 		var cpos: Vector2 = c["pos"]
-		var ct := String(c["type"])
-		var cc := Color("#fbbf24") if ct == "gold_chest" else (Color("#4ade80") if ct == "lembas_cache" else Color("#7dd3fc"))
-		draw_arc(cpos + Vector2(0.0, 6.0), 28.0 + sin(_time * 4.0) * 3.0, 0.0, TAU, 24, Color(cc.r, cc.g, cc.b, 0.55), 2.0, true)
+		var dist_h: float = hero.global_position.distance_to(cpos) if is_instance_valid(hero) else 999.0
+		var glint := maxf(0.0, sin(_time * 2.8 + cpos.x * 0.03))
+		if glint > 0.72:
+			var sp_s := (glint - 0.72) / 0.28
+			draw_circle(cpos + Vector2(6.0, -16.0), 4.5 * sp_s, Color("#fef08a", 0.85 * sp_s))
+		if dist_h < 220.0:
+			var reveal_a := clampf(1.0 - (dist_h / 220.0), 0.15, 0.75)
+			draw_arc(cpos + Vector2(0.0, 6.0), 26.0 + sin(_time * 4.5) * 2.5, 0.0, TAU, 24, Color("#fde047", reveal_a), 2.0, true)
 
 	# Pickups (Spinning Gold Coins & Mithril Shards)
 	for pk in pickups:

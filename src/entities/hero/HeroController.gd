@@ -33,6 +33,7 @@ var perfect_dash_window: float = 0.0
 var mods: Dictionary = {}
 
 var anim_sprite: AnimatedSprite2D
+var weapon_sprite: AnimatedSprite2D
 var current_anim_name: String = "idle_down"
 var shadow_poly: Polygon2D
 var aura_light: PointLight2D
@@ -89,9 +90,11 @@ func _ready() -> void:
 	shadow_poly.color = Color(0.0, 0.0, 0.0, 0.48)
 	add_child(shadow_poly)
 
-	# Handcrafted 64x64 4-Directional Children-of-Morta / LPC Animated Pixel Sprite!
+	# Handcrafted 64x64 4-Directional Children-of-Morta / LPC Animated Pixel Sprite + Synchronized Hand-Wielded Weapon!
 	anim_sprite = LPC.make_animated_sprite("aragorn", 1.72, -26.0)
 	add_child(anim_sprite)
+	weapon_sprite = LPC.make_weapon_sprite("sword", 1.72, -26.0)
+	add_child(weapon_sprite)
 
 	aura_light = PointLight2D.new()
 	if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png"):
@@ -160,6 +163,10 @@ func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}
 		anim_sprite.scale = Vector2(base_s, base_s)
 		anim_sprite.play("idle_down")
 		current_anim_name = "idle_down"
+	if weapon_sprite != null:
+		var wep_sheet := LPC.weapon_id_to_sheet(weapon_id)
+		weapon_sprite.sprite_frames = LPC.get_weapon_frames(wep_sheet)
+		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 	aura_light.color = hero_data["color"]
 	special_cd = 0.0
 	special_max_cd = float(weapon_data["special_cd"])
@@ -367,6 +374,7 @@ func _update_visual_animation(delta: float) -> void:
 			anim_sprite.modulate = Color(1.1, 0.96, 0.55, alpha)
 		else:
 			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
+		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
 	var shadow_scale := maxf(0.42, 1.0 - lift * 0.01)
 	shadow_poly.scale = Vector2(shadow_scale, shadow_scale)
@@ -859,27 +867,8 @@ func _hit_enemies_beam(length: float, width: float, dmg: float, col: Color, sour
 
 func _draw() -> void:
 	var col: Color = hero_data.get("color", Color("#ffd27d"))
-	# Crisp ground aim arc
-	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.38, aim_angle + 0.38, 18, Color(col.r, col.g, col.b, 0.85), 3.0, true)
-
-	# Animated Equipped Weapon Swing / Bow Draw Gleam right in hero's aim hand!
-	var w_grp := String(weapon_data.get("group", "swords"))
-	var w_col: Color = weapon_data.get("color", col)
-	var hand := Vector2(0, -30) + Vector2.from_angle(aim_angle) * 24.0
-	if w_grp == "bows":
-		# Visible glowing drawn bowstring & nocked arrow tip pointing along aim_angle!
-		var pull := 10.0 if (is_charging or not special_anim.is_empty()) else (3.0 if attack_anim > 0.0 else 6.0)
-		draw_set_transform(hand, aim_angle, Vector2.ONE)
-		draw_arc(Vector2(-4, 0), 18.0, -1.15, 1.15, 16, Color("#e2b45a"), 3.4, true)
-		draw_line(Vector2(4, -16), Vector2(-pull, 0), Color.WHITE, 1.4, true)
-		draw_line(Vector2(4, 16), Vector2(-pull, 0), Color.WHITE, 1.4, true)
-		draw_line(Vector2(-pull, 0), Vector2(18, 0), w_col, 2.8, true)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	elif attack_anim > 0.0:
-		# Glowing melee/magic strike gleam
-		var swing_prog := 1.0 - attack_anim / 0.22
-		var sw_ang := aim_angle + (-1.1 + swing_prog * 2.2) * (1.0 if combo_step % 2 == 0 else -1.0)
-		draw_line(Vector2(0, -30), Vector2(0, -30) + Vector2.from_angle(sw_ang) * 44.0, w_col, 4.5, true)
+	# Crisp subtle ground aim arc (actual weapon is wielded in character's hands via weapon_sprite!)
+	draw_arc(Vector2(0, 4), 38.0, aim_angle - 0.36, aim_angle + 0.36, 18, Color(col.r, col.g, col.b, 0.78), 2.8, true)
 
 	# Hold-to-Charge Golden Ring
 	if is_charging and charge_time > 0.12:

@@ -9,6 +9,7 @@ signal died(unit: Node2D, gold_drop: int, mithril_drop: int, is_miniboss: bool)
 signal damaged_event(unit: Node2D, amount: int, is_crit: bool, color: Color)
 
 var anim_sprite: AnimatedSprite2D = null
+var weapon_sprite: AnimatedSprite2D = null
 var current_anim_name: String = ""
 
 var enemy_id: String = "orc"
@@ -103,6 +104,8 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 		var scl := clampf(unit_radius / 13.5, 1.45, 2.35) * (1.15 if is_miniboss else 1.0)
 		anim_sprite = LPC.make_animated_sprite(sheet_id, scl, -unit_radius * 0.95)
 		add_child(anim_sprite)
+		weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(visual_kind), scl, -unit_radius * 0.95)
+		add_child(weapon_sprite)
 		current_anim_name = "idle_down"
 
 
@@ -431,6 +434,7 @@ func _draw() -> void:
 			anim_sprite.modulate = Color(1.35, 0.82, 0.65, 1.0)
 		else:
 			anim_sprite.modulate = Color.WHITE
+		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
 	# Non-humanoid beasts (Warg / Crebain) use custom articulated silhouettes; humanoids use AnimatedSprite2D!
 	if anim_sprite == null:

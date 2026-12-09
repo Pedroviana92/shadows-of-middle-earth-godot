@@ -41,6 +41,14 @@ var banner_panel: PanelContainer
 var banner_title: Label
 var banner_sub: Label
 var banner_timer: float = 0.0
+var cel_panel: PanelContainer
+var cel_crest: Label
+var cel_eyebrow: Label
+var cel_title: Label
+var cel_sub: Label
+var cel_rewards: HBoxContainer
+var cel_timer: float = 0.0
+var cel_max_timer: float = 1.6
 var toast_lbl: Label
 var toast_timer: float = 0.0
 var minimap_ctrl: Control
@@ -71,7 +79,13 @@ class MinimapView extends Control:
 			draw_circle(_map_pt(d["pos"], hw, hh), 4.0, d.get("color", Color("#fbbf24")))
 		for c in run_node.caches:
 			if not bool(c["opened"]):
-				draw_circle(_map_pt(c["pos"], hw, hh), 3.0, Color("#7dd3fc"))
+				var cp: Vector2 = c["pos"]
+				var nx := clampf((cp.x + hw) / (hw * 2.0), 0.0, 0.999)
+				var ny := clampf((cp.y + hh) / (hh * 2.0), 0.0, 0.999)
+				var fidx := int(ny * float(rows)) * cols + int(nx * float(cols))
+				# Only show curious discovery markers after exploring that fog sector!
+				if fidx >= 0 and fidx < fog.size() and fog[fidx] == 1:
+					draw_circle(_map_pt(cp, hw, hh), 3.0, Color("#fde047"))
 		for e in run_node.active_enemies:
 			if is_instance_valid(e) and e.get("alive"):
 				draw_circle(_map_pt(e.global_position, hw, hh), 3.0 if e.get("is_miniboss") else 2.2, Color("#fbbf24") if e.get("is_miniboss") else Color("#ef4444"))
@@ -95,6 +109,7 @@ func _ready() -> void:
 	_build_modal_layer()
 
 	GameEvents.chamber_banner_requested.connect(_on_banner)
+	GameEvents.celebration_requested.connect(_on_celebration)
 	GameEvents.toast_requested.connect(_on_toast)
 	GameEvents.boon_draft_requested.connect(open_boon_modal)
 	GameEvents.hobbit_camp_requested.connect(open_hobbit_modal)
@@ -113,6 +128,15 @@ func _process(delta: float) -> void:
 		banner_panel.modulate.a = clampf(banner_timer, 0.0, 1.0)
 		if banner_timer <= 0.0:
 			banner_panel.visible = false
+	if cel_timer > 0.0 and cel_panel != null:
+		cel_timer -= delta
+		var elapsed := cel_max_timer - cel_timer
+		var pop := clampf(elapsed / 0.18, 0.0, 1.0)
+		var sc := lerpf(0.84, 1.0, pop)
+		cel_panel.scale = Vector2(sc, sc)
+		cel_panel.modulate.a = clampf(minf(pop, cel_timer / 0.35), 0.0, 1.0)
+		if cel_timer <= 0.0:
+			cel_panel.visible = false
 	if toast_timer > 0.0:
 		toast_timer -= delta
 		toast_lbl.modulate.a = clampf(toast_timer, 0.0, 1.0)
@@ -252,6 +276,44 @@ func _build_hud() -> void:
 	banner_sub = UITheme.make_label("", 13, UITheme.COL_TEXT)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b_v.add_child(banner_sub)
+
+	# CENTERED JOYFUL CELEBRATION BANNER (Room Cleared & Boss Defeated — mirrors first game #celebration-banner!)
+	var cel_wrap := CenterContainer.new()
+	cel_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	cel_wrap.offset_left = -310.0
+	cel_wrap.offset_right = 310.0
+	cel_wrap.offset_top = 92.0
+	cel_wrap.offset_bottom = 270.0
+	cel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(cel_wrap)
+
+	cel_panel = PanelContainer.new()
+	cel_panel.visible = false
+	cel_panel.custom_minimum_size = Vector2(540.0, 0.0)
+	cel_panel.pivot_offset = Vector2(270.0, 68.0)
+	cel_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cel_wrap.add_child(cel_panel)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 5)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cel_panel.add_child(cv)
+	cel_crest = UITheme.make_label("*", 20, UITheme.COL_GOLD_BRIGHT)
+	cel_crest.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(cel_crest)
+	cel_eyebrow = UITheme.make_label("", 11, UITheme.COL_GOLD)
+	cel_eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(cel_eyebrow)
+	cel_title = UITheme.make_label("CHAMBER CLEARED!", 26, Color("#fef08a"))
+	cel_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(cel_title)
+	cel_sub = UITheme.make_label("", 13, UITheme.COL_TEXT)
+	cel_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(cel_sub)
+	cel_rewards = HBoxContainer.new()
+	cel_rewards.alignment = BoxContainer.ALIGNMENT_CENTER
+	cel_rewards.add_theme_constant_override("separation", 8)
+	cv.add_child(cel_rewards)
 
 	# BOTTOM-LEFT: Hades-Style Hero Medallion Portrait + HP/Shield Bar + Ability Slot Cards + Boon Pills (mirrors original game!)
 	var bl_panel := PanelContainer.new()
@@ -512,6 +574,34 @@ func _on_banner(title: String, subtitle: String, color: Color) -> void:
 	banner_timer = 3.2
 
 
+func _on_celebration(data: Dictionary) -> void:
+	if cel_panel == null:
+		return
+	var col: Color = data.get("color", Color("#fbbf24"))
+	var is_boss: bool = String(data.get("type", "")) == "boss_victory"
+	cel_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.11, 0.06, 0.04, 0.95) if is_boss else Color(0.05, 0.09, 0.14, 0.95),
+		col, 2, 12, 14
+	))
+	cel_crest.text = String(data.get("crest", "*"))
+	cel_crest.add_theme_color_override("font_color", col)
+	cel_eyebrow.text = String(data.get("eyebrow", ""))
+	cel_eyebrow.add_theme_color_override("font_color", col)
+	cel_title.text = String(data.get("title", "CHAMBER CLEARED!"))
+	cel_sub.text = String(data.get("subtitle", ""))
+	for c in cel_rewards.get_children():
+		c.queue_free()
+	for r_txt in data.get("rewards", []):
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.10, 0.12, 0.18, 0.95), col, 1, 6, 5))
+		chip.add_child(UITheme.make_label(String(r_txt), 12, Color("#fef08a")))
+		cel_rewards.add_child(chip)
+	cel_max_timer = float(data.get("duration", 1.65))
+	cel_timer = cel_max_timer
+	cel_panel.visible = true
+	cel_panel.modulate.a = 1.0
+
+
 func _on_toast(msg: String, accent: Color) -> void:
 	toast_lbl.text = msg
 	toast_lbl.add_theme_color_override("font_color", accent)
@@ -758,20 +848,29 @@ func open_pause_build_modal() -> void:
 	var root := _make_modal_frame(
 		"pause",
 		" FELLOWSHIP PAUSE & BUILD INSPECTOR",
-		"%s • %s • Act %d: %s" % [String(h.hero_data["name"]), String(h.weapon_data["name"]), run_ref.act_index + 1, String(run_ref.current_biome.get("short_name", ""))],
+		"%s • %s • Act %d: %s — Hover any Boon to inspect details" % [String(h.hero_data["name"]), String(h.weapon_data["name"]), run_ref.act_index + 1, String(run_ref.current_biome.get("short_name", ""))],
 		UITheme.COL_GOLD,
-		880.0
+		980.0
 	)
 	root.add_child(_make_vitals_strip())
 
-	# Computed Live Combat Stats
+	# Two-Column Zero-Scroll Build Inspector (Left: Stats + Signature Special | Right: Hoverable Boon Pills + Detail Box!)
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 14)
+	root.add_child(split)
+
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(465.0, 0.0)
+	left.add_theme_constant_override("separation", 8)
+	split.add_child(left)
+
 	var crit_pct := int(round((float(h.hero_data["crit_chance"]) + float(h.weapon_data["crit_chance"]) + float(m.get("crit_chance", 0.0))) * 100.0))
 	var dr_pct := int(round(minf(0.68, float(h.hero_data["armor"]) + float(m.get("damage_reduction", 0.0))) * 100.0))
 	var stats_box := PanelContainer.new()
 	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.18, 0.94), Color("#60a5fa", 0.55), 1, 8))
-	root.add_child(stats_box)
+	left.add_child(stats_box)
 	var slbl := UITheme.make_label(
-		"[+] Attack DMG: ×%.2f   ! Attack SPD: ×%.2f   * Special DMG: ×%.2f   * Cast DMG: ×%.2f\n> Crit Chance: %d%%   [#] Damage Reduction: %d%%   [K] Boss DMG: ×%.2f    Move SPD: ×%.2f" % [
+		"Attack DMG: ×%.2f   |   Attack SPD: ×%.2f\nSpecial DMG: ×%.2f   |   Cast DMG: ×%.2f\nCrit Chance: %d%%   |   Damage Red: %d%%\nBoss DMG: ×%.2f   |   Move SPD: ×%.2f" % [
 			float(m.get("attack_dmg_mult", 1.0)), float(m.get("attack_speed_mult", 1.0)),
 			float(m.get("special_dmg_mult", 1.0)), float(m.get("cast_dmg_mult", 1.0)),
 			crit_pct, dr_pct, float(m.get("boss_dmg_mult", 1.0)), float(m.get("move_speed_mult", 1.0))
@@ -779,44 +878,70 @@ func open_pause_build_modal() -> void:
 	)
 	stats_box.add_child(slbl)
 
-	# Signature Special & Active Evolution
 	var sp_data := DataRegistry.get_hero_weapon_special(String(h.hero_data["id"]), String(h.weapon_data["id"]))
 	var evo_key := String(m.get("special_moveset", ""))
 	var wmove_key := String(m.get("weapon_moveset", ""))
 	var sp_panel := PanelContainer.new()
 	sp_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.11, 0.09, 0.05, 0.94), UITheme.COL_GOLD, 1, 8))
-	root.add_child(sp_panel)
+	left.add_child(sp_panel)
 	var sp_v := VBoxContainer.new()
 	sp_panel.add_child(sp_v)
-	sp_v.add_child(UITheme.make_label("* Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 14, UITheme.COL_GOLD_BRIGHT))
-	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n* Active Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n[+] Active Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
+	sp_v.add_child(UITheme.make_label("* Signature Special: %s [%s]" % [String(sp_data["name"]), String(sp_data["style_tag"])], 13, UITheme.COL_GOLD_BRIGHT))
+	var sp_desc := UITheme.make_label(String(sp_data["desc"]) + ("\n* Special Evolution: %s" % evo_key.to_upper() if not evo_key.is_empty() else "") + ("\n[+] Weapon Moveset: %s" % wmove_key.to_upper() if not wmove_key.is_empty() else ""), 12, UITheme.COL_TEXT)
 	sp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sp_v.add_child(sp_desc)
 
-	# Accumulated Run Skills List
-	root.add_child(UITheme.make_label("Accumulated Run Blessings (%d)" % run_ref.active_boons.size(), 14, Color("#7dd3fc")))
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 8)
+	split.add_child(right)
+
+	right.add_child(UITheme.make_label("Accumulated Run Blessings (%d)" % run_ref.active_boons.size(), 13, Color("#7dd3fc")))
+	var hover_box := PanelContainer.new()
+	hover_box.custom_minimum_size = Vector2(0.0, 96.0)
+	hover_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.08, 0.14, 0.96), Color("#7dd3fc", 0.55), 1, 8))
+	var hover_lbl := UITheme.make_label("Hover any Boon pill above to inspect its full rarity, rank, and effect.", 12, UITheme.COL_MUTED)
+	hover_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hover_box.add_child(hover_lbl)
+
 	if run_ref.active_boons.is_empty():
-		root.add_child(UITheme.make_label("No Valar Blessings claimed yet — clear chambers to draft powerful skills & evolutions!", 12, UITheme.COL_MUTED))
+		right.add_child(UITheme.make_label("No Valar Blessings claimed yet — clear chambers to draft powerful skills & evolutions!", 12, UITheme.COL_MUTED))
 	else:
-		var blist := VBoxContainer.new()
-		blist.add_theme_constant_override("separation", 4)
-		root.add_child(blist)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 6)
+		flow.add_theme_constant_override("v_separation", 6)
+		right.add_child(flow)
 		for ab in run_ref.active_boons:
+			var ab_cap: Dictionary = ab
 			var rcol: Color = ab.get("rarity", {}).get("color", Color("#cbd5e1"))
-			var b_lbl := UITheme.make_label("• [%s] %s (Lv.%d/%d) — %s" % [
-				String(ab.get("rarity", {}).get("name", "Common")), String(ab["name"]), int(ab.get("rank", 1)), int(ab.get("max_rank", 3)), String(ab.get("desc", ""))
-			], 12, rcol)
-			b_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			blist.add_child(b_lbl)
+			var bbtn := UITheme.make_button("%s Lv.%d" % [String(ab["name"]), int(ab.get("rank", 1))], false, rcol)
+			bbtn.add_theme_font_size_override("font_size", 11.5)
+			bbtn.mouse_entered.connect(func():
+				hover_lbl.text = "[%s] %s  (Lv.%d / %d)\n%s" % [
+					String(ab_cap.get("rarity", {}).get("name", "Common")).to_upper(),
+					String(ab_cap["name"]), int(ab_cap.get("rank", 1)), int(ab_cap.get("max_rank", 3)),
+					String(ab_cap.get("desc", ""))
+				]
+				hover_lbl.add_theme_color_override("font_color", rcol)
+			)
+			flow.add_child(bbtn)
+		var first_ab: Dictionary = run_ref.active_boons[0]
+		hover_lbl.text = "[%s] %s  (Lv.%d / %d)\n%s" % [
+			String(first_ab.get("rarity", {}).get("name", "Common")).to_upper(),
+			String(first_ab["name"]), int(first_ab.get("rank", 1)), int(first_ab.get("max_rank", 3)),
+			String(first_ab.get("desc", ""))
+		]
+		hover_lbl.add_theme_color_override("font_color", first_ab.get("rarity", {}).get("color", Color("#fde047")))
+	right.add_child(hover_box)
 
 	if not run_ref.hobbit_blessings.is_empty() or not run_ref.shop_purchases.is_empty():
-		var extras := "+ Hobbit Aid: %s   |    Cart Supplies: %s" % [
+		var extras := "+ Hobbit Aid: %s   |   Cart Supplies: %s" % [
 			", ".join(run_ref.hobbit_blessings) if not run_ref.hobbit_blessings.is_empty() else "None",
 			", ".join(run_ref.shop_purchases) if not run_ref.shop_purchases.is_empty() else "None",
 		]
-		var elbl := UITheme.make_label(extras, 12, Color("#86efac"))
+		var elbl := UITheme.make_label(extras, 11.5, Color("#86efac"))
 		elbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		root.add_child(elbl)
+		right.add_child(elbl)
 
 	var btns := HBoxContainer.new()
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER

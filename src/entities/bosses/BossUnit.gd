@@ -53,6 +53,7 @@ var split_count: int = 0
 var barrier_triggers: int = 0
 var ring_cooldown: float = 8.0
 var anim_sprite: AnimatedSprite2D = null
+var weapon_sprite: AnimatedSprite2D = null
 var current_anim_name: String = ""
 
 
@@ -86,6 +87,8 @@ func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -
 	var b_scale := 2.45 if boss_id == "sauron" else 2.15
 	anim_sprite = LPC.make_animated_sprite(sheet_id, b_scale, -boss_radius * 1.15)
 	add_child(anim_sprite)
+	weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(boss_id), b_scale, -boss_radius * 1.15)
+	add_child(weapon_sprite)
 	current_anim_name = "idle_down"
 
 
@@ -391,3 +394,4 @@ func _draw() -> void:
 			anim_sprite.modulate = Color(2.4, 2.2, 2.0, alpha)
 		else:
 			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
+		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)

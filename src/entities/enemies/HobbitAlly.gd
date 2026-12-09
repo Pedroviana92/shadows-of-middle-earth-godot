@@ -8,6 +8,7 @@ const LPC := preload("res://src/world/LPCSpriteHelper.gd")
 signal ally_fell(ally_id: String, ally_name: String)
 
 var anim_sprite: AnimatedSprite2D = null
+var weapon_sprite: AnimatedSprite2D = null
 var current_anim_name: String = ""
 
 var ally_id: String = "frodo"
@@ -52,6 +53,8 @@ func setup_hobbit(id: String, start_pos: Vector2) -> void:
 
 	anim_sprite = LPC.make_animated_sprite("frodo" if ally_id == "frodo" else "sam", 1.32, -18.0)
 	add_child(anim_sprite)
+	weapon_sprite = LPC.make_weapon_sprite(LPC.enemy_kind_to_weapon(ally_id), 1.32, -18.0)
+	add_child(weapon_sprite)
 	current_anim_name = "idle_down"
 
 
@@ -132,6 +135,7 @@ func _draw() -> void:
 				current_anim_name = want_a
 				anim_sprite.play(want_a)
 		anim_sprite.modulate = Color(2.4, 2.1, 2.0, 1.0) if hit_flash > 0.2 else Color.WHITE
+		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
 	# Overhead Ally HP Bar
 	var bw := 44.0

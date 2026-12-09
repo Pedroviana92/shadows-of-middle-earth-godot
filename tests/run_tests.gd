@@ -69,28 +69,34 @@ func _run_all_tests() -> void:
 	var onb_panel: PanelContainer = hub_ui.onboarding_panel
 	_assert(onb_panel.visible and onb_panel.get_parent().get_parent().anchor_left >= 0.9, "Onboarding panel docked cleanly at top-right")
 
-	# Verify 64x64 4-directional AnimatedSprite2D on Hero!
+	# Verify 64x64 4-directional AnimatedSprite2D + Hand-Wielded Weapon Overlay on Hero!
 	var hero: CharacterBody2D = hub.hero
 	_assert(hero.anim_sprite != null and hero.anim_sprite.sprite_frames != null and hero.anim_sprite.sprite_frames.has_animation("walk_right"), "Hero has 64x64 4-directional AnimatedSprite2D (idle/walk/slash/shoot/cast)")
+	_assert(hero.weapon_sprite != null and hero.weapon_sprite.sprite_frames != null and hero.weapon_sprite.sprite_frames.has_animation("slash_right"), "Hero wields animated pixel-art weapon sprite in hands")
+	var sword_frames: SpriteFrames = hero.weapon_sprite.sprite_frames
 	hero.velocity = Vector2(220.0, 0.0)
 	hero._update_visual_animation(0.05)
 	_assert(hero.current_anim_name == "walk_right" and hero.anim_sprite.is_playing(), "Running plays directional pixel-art walk animation ('%s')" % hero.current_anim_name)
+	_assert(hero.weapon_sprite.animation == hero.anim_sprite.animation and hero.weapon_sprite.frame == hero.anim_sprite.frame, "Wielded weapon stays synchronized with hero body animation")
 
-	# Verify Legolas Bow fires real arrows hitting Training Dummy!
+	# Verify Legolas Bow swaps hand-wielded sheet and fires real arrows hitting Training Dummy!
 	save_mgr.current_save["selected_hero_id"] = "legolas"
 	save_mgr.current_save["selected_weapon_id"] = "bow"
 	hero.apply_loadout("legolas", "bow")
+	_assert(hero.weapon_sprite.sprite_frames != sword_frames and hero.weapon_sprite.sprite_frames.has_animation("shoot_right"), "Equipping Bow swaps hand-held weapon sheet to animated Bow")
 	hero.global_position = hub.training_dummy.global_position + Vector2(-180.0, 0.0)
 	hero.aim_angle = 0.0
 	hub.proj_manager.clear_all()
 	hero._perform_primary_attack()
+	hero._update_visual_animation(0.02)
+	_assert(hero.weapon_sprite.animation == "shoot_right", "Firing Bow animates bow draw & release in hero's hands ('%s')" % hero.weapon_sprite.animation)
 	_assert(hub.proj_manager.projectiles.size() >= 1, "Legolas fires physical 2D feathered arrow(s) (%d)" % hub.proj_manager.projectiles.size())
 	_assert(String(hub.proj_manager.projectiles[0]["shape"]) == "arrow", "Projectile shape is 'arrow'")
 	for _f in range(30):
 		hub.proj_manager._physics_process(0.016)
 	_assert(hub.training_dummy.hit_count > 0, "Arrow flew and struck TrainingDummy (%d hits)" % hub.training_dummy.hit_count)
 
-	# Test Hub Modals (including Hero Portraits in Council & Mirror Hero Switcher!)
+	# Test Hub Modals (including new Zero-Scroll Two-Column Hover Inspector panels!)
 	for st_id in ["heroes", "weapons", "mirror", "codex", "one_ring", "controls"]:
 		hub_ui.open_station_modal(st_id)
 		_assert(hub_ui.modal_backdrop.visible, "Hub modal '%s' opens cleanly" % st_id)
@@ -125,26 +131,38 @@ func _run_all_tests() -> void:
 			specials_ok += 1
 	_assert(specials_ok == 28, "All 28 Hero x Weapon Signature Specials executed cleanly")
 
-	# Test Explosive Barrel & Dwarven Treasure Chest
+	# Test Explosive Barrel & Randomized Curious Discovery Caches
 	_assert(run.barrels.size() >= 2, "LPC oak oil barrels spawned")
 	run._detonate_barrel(run.barrels[0]["pos"], String(run.barrels[0]["type"]))
+	_assert(run.caches.size() >= 3, "Chamber spawns 3-4 randomized curious discovery caches (%d)" % run.caches.size())
+	var cache_types: Dictionary = {}
+	for c_item in run.caches:
+		cache_types[String(c_item.get("type", ""))] = true
+	_assert(cache_types.size() >= 2, "Discovery caches use varied environmental object types (%d unique)" % cache_types.size())
 	run.hero.global_position = run.caches[0]["pos"]
 	run._update_nearby_prompt()
 	var gold_before: int = run.gold
+	var hp_before: float = run.hero.hp
+	var max_hp_before: float = run.hero.max_hp
+	var shield_before: float = run.hero.shield
+	var mithril_before: int = run.mithril_earned
 	run.trigger_nearby_interaction()
-	_assert(run.gold > gold_before, "Opening Dwarven Chest grants Gold (%d -> %d)" % [gold_before, run.gold])
+	var cache_rewarded: bool = bool(run.caches[0].get("opened", false)) and (run.gold > gold_before or run.hero.hp > hp_before or run.hero.max_hp > max_hp_before or run.hero.shield > shield_before or run.mithril_earned > mithril_before)
+	_assert(cache_rewarded, "Investigating curious room object ('%s') opens and grants reward" % String(run.caches[0].get("label", "")))
 
-	# Clear Wave -> Boon Draft -> Hobbit Camp -> Mini-Boss -> Shire Shop -> Pause Inspector
+	# Clear Wave -> Celebration Banner + Fireworks -> Auto-Open Boon Draft (no walking to center!)
 	run.pending_waves.clear()
 	for e in run.active_enemies.duplicate():
 		if is_instance_valid(e):
 			e.take_hit(99999.0, false, Color.WHITE, "qa", 0.0)
 	run._cleanup_lists()
 	run._on_combat_room_cleared()
-	_assert(run.room_cleared and run.doors.size() >= 2, "Clearing Chamber 1 spawns Boon Pedestal & Gothic Exit Archways")
-
-	run.open_boon_draft(run.room_pedestal.get("giver", {}))
-	_assert(run_ui.current_modal_kind == "boon", "Valar Boon Draft Modal opens")
+	_assert(run.room_cleared and run.doors.size() >= 2, "Clearing Chamber 1 spawns Gothic Exit Archways")
+	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible, "Room clear triggers celebration banner & fireworks")
+	_assert(run.pending_auto_boon_timer > 0.0, "Room clear schedules automatic Boon Draft")
+	for _s in range(18):
+		run._process(0.1)
+	_assert(run_ui.current_modal_kind == "boon", "Valar Boon Draft auto-opens after room celebration (no walking to center!)")
 	var evo_choice: Dictionary = RunCatalog.SPECIAL_EVOLUTIONS[0].duplicate(true)
 	evo_choice["rarity"] = RunCatalog.RARITIES[3]
 	run.apply_selected_boon(evo_choice)
@@ -170,11 +188,15 @@ func _run_all_tests() -> void:
 	_assert(run_ui.current_modal_kind == "pause", "Pause & Build Inspector opens")
 	run.set_run_paused(false)
 
-	print("\n=== 4. ALL 4 MULTI-PHASE BOSSES & PERSISTENT UNLOCKS ===")
+	print("\n=== 4. ALL 4 MULTI-PHASE BOSSES, BOSS CELEBRATIONS & PERSISTENT UNLOCKS ===")
 	run.start_chamber(0, 4, "boss")
 	_assert(run.active_bosses.size() == 1 and run.active_allies.size() == 2, "Act I Corrupted Boromir + animated Frodo & Sam allies spawned")
+	_assert(run.active_bosses[0].weapon_sprite != null and run.active_allies[0].weapon_sprite != null, "Bosses & Hobbit allies wield animated pixel-art weapons in hands")
 	run.active_bosses[0].take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert("boromir" in save_mgr.current_save["unlocked_heroes"], "Defeating Boromir unlocks Hero: Boromir")
+	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible and run.pending_auto_boon_timer > 0.0, "Defeating Boromir triggers boss celebration banner & auto Victory Boon")
+	run.pending_auto_boon_timer = 0.0
+	run_ui.cel_panel.visible = false
 
 	run.start_chamber(1, 4, "boss")
 	var naz: CharacterBody2D = run.active_bosses[0]

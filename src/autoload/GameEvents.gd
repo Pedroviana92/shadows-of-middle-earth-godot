@@ -16,6 +16,7 @@ signal dummy_struck(damage: int, is_crit: bool, source: String)
 
 # Dungeon Run Signals
 signal chamber_banner_requested(title: String, subtitle: String, color: Color)
+signal celebration_requested(data: Dictionary)
 signal boon_draft_requested(giver: Dictionary, choices: Array)
 signal hobbit_camp_requested(hobbit: Dictionary)
 signal shire_shop_requested(act_index: int)
