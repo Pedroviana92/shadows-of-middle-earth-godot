@@ -70,6 +70,11 @@ var pending_specials: Array[Dictionary] = []
 var walk_phase: float = 0.0
 var footstep_timer: float = 0.0
 var flash_timer: float = 0.0
+var hitstun_timer: float = 0.0
+var hit_shake_timer: float = 0.0
+var hurt_squash: float = 0.0
+var hurt_kb_vel: Vector2 = Vector2.ZERO
+var hurt_dir_x: float = 1.0
 var input_locked: bool = false
 var is_hub_mode: bool = true
 var r_stick_hold_timer: float = 0.0
@@ -190,6 +195,27 @@ func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}
 		vfx_layer.spawn_burst(global_position + Vector2(0, -26), hero_data["color"], 16, 150.0, 3.8)
 
 
+func _process(delta: float) -> void:
+	# Keep hurt shudder & elastic squash-stretch animating smoothly at 60fps EVEN during hitstop freeze-frames!
+	if hit_shake_timer > 0.0 or hurt_squash > 0.0:
+		hit_shake_timer = maxf(0.0, hit_shake_timer - delta)
+		hurt_squash = maxf(0.0, hurt_squash - delta * 6.5)
+		_apply_hurt_visual_offset()
+
+
+func _apply_hurt_visual_offset() -> void:
+	if anim_sprite == null:
+		return
+	var base_s := 1.56 if String(hero_data.get("id", "")) == "gimli" else 1.72
+	var jx: float = sin(float(Time.get_ticks_msec()) * 0.14) * 6.0 * clampf(hit_shake_timer / 0.16, 0.0, 1.0) if hit_shake_timer > 0.0 else 0.0
+	var sx: float = base_s * (1.0 + hurt_squash * 0.24)
+	var sy: float = base_s * (1.0 - hurt_squash * 0.20)
+	anim_sprite.position = Vector2(jx, -26.0)
+	anim_sprite.scale = Vector2(sx, sy)
+	anim_sprite.rotation = -hurt_dir_x * hurt_squash * 0.22
+	LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
+
+
 func _physics_process(delta: float) -> void:
 	attack_cd = maxf(0.0, attack_cd - delta)
 	attack_anim = maxf(0.0, attack_anim - delta)
@@ -203,6 +229,8 @@ func _physics_process(delta: float) -> void:
 	ring_cd = maxf(0.0, ring_cd - delta)
 	flash_timer = maxf(0.0, flash_timer - delta)
 	r_stick_hold_timer = maxf(0.0, r_stick_hold_timer - delta)
+	if hitstun_timer > 0.0:
+		hitstun_timer = maxf(0.0, hitstun_timer - delta)
 
 	if ring_active:
 		ring_timer -= delta
@@ -225,6 +253,21 @@ func _physics_process(delta: float) -> void:
 	if input_locked:
 		velocity = Vector2.ZERO
 		is_charging = false
+		_update_visual_animation(delta)
+		queue_redraw()
+		return
+
+	# Player Hitstun / Recovery Frames: recoil backward & briefly stagger before next move (dash-cancel allowed in final 0.06s!)
+	if hitstun_timer > 0.0:
+		velocity = hurt_kb_vel
+		hurt_kb_vel = hurt_kb_vel.move_toward(Vector2.ZERO, 1450.0 * delta)
+		move_and_slide()
+		var dash_cancel_pad: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+		if hitstun_timer <= 0.06 and dash_cd <= 0.0 and (Input.is_action_just_pressed("dash") or (dash_cancel_pad and not _prev_pad_dash)):
+			hitstun_timer = 0.0
+			hurt_kb_vel = Vector2.ZERO
+			_perform_dash(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
+		_prev_pad_dash = dash_cancel_pad
 		_update_visual_animation(delta)
 		queue_redraw()
 		return
@@ -370,7 +413,9 @@ func _update_visual_animation(delta: float) -> void:
 		dir_str = LPC.angle_to_dir(velocity.angle())
 	var w_grp := String(weapon_data.get("group", "swords"))
 	var want_anim := "idle_" + dir_str
-	if not special_anim.is_empty():
+	if hitstun_timer > 0.0:
+		want_anim = "hurt"
+	elif not special_anim.is_empty():
 		var st := String(special_anim.get("type", ""))
 		if st == "bow_charge":
 			want_anim = "shoot_" + dir_str
@@ -396,21 +441,31 @@ func _update_visual_animation(delta: float) -> void:
 
 	if anim_sprite != null:
 		var base_s := 1.56 if String(hero_data.get("id", "")) == "gimli" else 1.72
-		anim_sprite.position = Vector2(0.0, -26.0 - lift)
-		anim_sprite.rotation = extra_rot
-		anim_sprite.scale = Vector2(base_s * scale_boost, base_s * scale_boost)
+		var jx: float = sin(float(Time.get_ticks_msec()) * 0.14) * 6.0 * clampf(hit_shake_timer / 0.16, 0.0, 1.0) if hit_shake_timer > 0.0 else 0.0
+		var sx: float = base_s * scale_boost * (1.0 + hurt_squash * 0.24)
+		var sy: float = base_s * scale_boost * (1.0 - hurt_squash * 0.20)
+		anim_sprite.position = Vector2(jx, -26.0 - lift)
+		anim_sprite.rotation = extra_rot + (-hurt_dir_x * hurt_squash * 0.22)
+		anim_sprite.scale = Vector2(sx, sy)
 		if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_anim):
 			if current_anim_name != want_anim or not anim_sprite.is_playing():
 				current_anim_name = want_anim
 				anim_sprite.play(want_anim)
+			if want_anim == "hurt" and anim_sprite.frame > 2:
+				anim_sprite.frame = 2
+				anim_sprite.pause()
 			anim_sprite.speed_scale = clampf(0.85 + spd_ratio * 0.45, 0.85, 1.5) if want_anim.begins_with("walk_") else 1.0
 		var alpha := 0.48 if ring_active else (0.72 if invuln_timer > 0.0 else 1.0)
-		if flash_timer > 0.04:
-			anim_sprite.modulate = Color(2.4, 2.2, 2.0, alpha)
+		if flash_timer > 0.10:
+			anim_sprite.modulate = Color(2.6, 2.3, 2.1, alpha)
+		elif flash_timer > 0.02:
+			anim_sprite.modulate = Color(1.9, 0.55, 0.55, alpha)
 		elif ring_active:
 			anim_sprite.modulate = Color(1.1, 0.96, 0.55, alpha)
 		else:
 			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
+		if weapon_sprite != null:
+			weapon_sprite.visible = (want_anim != "hurt")
 		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
 	var shadow_scale := maxf(0.42, 1.0 - lift * 0.01)
@@ -435,8 +490,26 @@ func take_damage(raw_amount: float, attacker_pos: Vector2 = Vector2.ZERO, _attac
 
 	var dr := clampf(float(hero_data["armor"]) + float(mods.get("damage_reduction", 0.0)), 0.0, 0.65)
 	var dmg := maxf(1.0, raw_amount * (1.0 - dr) * float(mods.get("incoming_dmg_mult", 1.0)))
-	invuln_timer = 0.36
-	flash_timer = 0.16
+	invuln_timer = 0.46
+	flash_timer = 0.22
+	# Player Hitstun / Recovery Frames & Directional Recoil scaled by incoming strike weight!
+	var is_heavy_hit: bool = raw_amount >= 26.0
+	var is_light_hit: bool = raw_amount < 16.0
+	hitstun_timer = 0.22 if is_heavy_hit else (0.12 if is_light_hit else 0.16)
+	hit_shake_timer = 0.17
+	hurt_squash = 1.0
+	is_charging = false
+	charge_time = 0.0
+	charge_ready = false
+	if attacker_pos != Vector2.ZERO:
+		var away: Vector2 = (global_position - attacker_pos).normalized()
+		if away.length() < 0.01:
+			away = Vector2.LEFT
+		hurt_dir_x = 1.0 if away.x >= 0.0 else -1.0
+		hurt_kb_vel = away * (330.0 if is_heavy_hit else (195.0 if is_light_hit else 255.0))
+	GameEvents.hitstop_requested.emit(0.060 if is_heavy_hit else (0.038 if is_light_hit else 0.048), 9.0 if is_heavy_hit else 6.5, true)
+	InputDeviceManager.rumble(0.55, 0.85 if is_heavy_hit else 0.6, 0.16)
+	_update_visual_animation(0.0)
 
 	# Shield absorbs first
 	if shield > 0.0:
@@ -531,6 +604,11 @@ func _perform_primary_attack() -> void:
 					"explosive_radius": 78.0 if (wid == "fire_shortbow" or w_move == "bow_rail") else 0.0,
 					"radius": 11.0,
 					"life": 1.05,
+					"hitstun": 0.26 if wid == "greatbow" else 0.14,
+					"hitstop": 0.046 if wid == "greatbow" else 0.022,
+					"knockback": 265.0 if wid == "greatbow" else 135.0,
+					"poise_dmg": 52.0 if wid == "greatbow" else 20.0,
+					"shake": 5.0 if wid == "greatbow" else 2.2,
 					"chill": float(mods.get("chill_duration", 0.0)),
 					"burn_dps": float(mods.get("burn_dps", 0.0)),
 				})
@@ -555,6 +633,11 @@ func _perform_primary_attack() -> void:
 					"explosive_radius": 76.0 if w_move == "magic_nova" else 0.0,
 					"radius": 11.0,
 					"life": 1.0,
+					"hitstun": 0.15,
+					"hitstop": 0.022,
+					"knockback": 135.0,
+					"poise_dmg": 22.0,
+					"shake": 2.4,
 					"chill": maxf(2.0 if wid == "starlight" else 0.0, float(mods.get("chill_duration", 0.0))),
 					"burn_dps": float(mods.get("burn_dps", 0.0)),
 				})
@@ -846,16 +929,80 @@ func _pull_enemies_inward(center: Vector2, rad: float) -> void:
 			en.global_position = en.global_position.lerp(center, 0.45)
 
 
+func get_weapon_impact_profile(source: String, is_crit: bool) -> Dictionary:
+	var wid := String(weapon_data.get("id", "sword"))
+	var grp := String(weapon_data.get("group", "swords"))
+	var hitstun := 0.21
+	var hitstop := 0.036
+	var kb := 220.0
+	var shake := 4.2
+	var poise := 36.0
+	if wid in ["twin_daggers", "bow", "fire_shortbow", "wand", "starlight"]:
+		hitstun = 0.14
+		hitstop = 0.024
+		kb = 145.0
+		shake = 2.6
+		poise = 22.0
+	elif wid in ["axe", "greatsword", "hammer", "greatbow"] or grp == "heavy":
+		hitstun = 0.32
+		hitstop = 0.052
+		kb = 320.0
+		shake = 6.4
+		poise = 62.0
+
+	if source == "attack" and combo_step == 2:
+		hitstun *= 1.25
+		hitstop += 0.010
+		kb *= 1.30
+		shake += 1.4
+		poise *= 1.30
+	elif source == "charged":
+		hitstun *= 1.55
+		hitstop = maxf(hitstop + 0.018, 0.060)
+		kb *= 1.55
+		shake += 3.2
+		poise *= 1.85
+	elif source == "special":
+		hitstun *= 1.45
+		hitstop = maxf(hitstop + 0.014, 0.054)
+		kb *= 1.40
+		shake += 2.6
+		poise *= 1.70
+
+	if is_crit:
+		hitstun *= 1.20
+		hitstop += 0.012
+		shake += 2.0
+		poise *= 1.25
+
+	return {
+		"hitstun": clampf(hitstun, 0.11, 0.55),
+		"hitstop": clampf(hitstop, 0.020, 0.075),
+		"knockback": kb,
+		"shake": shake,
+		"poise_dmg": poise,
+	}
+
+
 func _apply_hit_to_target(en: Node, dmg: float, col: Color, source: String, force_crit: bool, kb: float, stun: float) -> void:
 	var crit_chance := float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]) + float(mods.get("crit_chance", 0.0))
 	var is_crit := force_crit or ring_active or randf() < crit_chance
+	var prof := get_weapon_impact_profile(source, is_crit)
+	var is_priority := is_crit or source in ["charged", "special"] or combo_step == 2
+	GameEvents.hitstop_requested.emit(float(prof["hitstop"]), float(prof["shake"]), is_priority)
+	if is_priority:
+		InputDeviceManager.rumble(0.32, 0.58, 0.09)
 	var dir: Vector2 = (en.global_position - global_position).normalized()
 	if dir.length() < 0.01:
 		dir = Vector2.from_angle(aim_angle)
+	var final_kb: float = maxf(kb, float(prof["knockback"])) * float(mods.get("knockback_mult", 1.0))
 	if en.has_method("receive_combat_hit"):
 		en.receive_combat_hit({
 			"damage": dmg, "color": col, "source": source, "force_crit": is_crit,
-			"knockback": kb * float(mods.get("knockback_mult", 1.0)), "dir": dir,
+			"knockback": final_kb, "dir": dir,
+			"hitstun": float(prof["hitstun"]),
+			"hitstop": float(prof["hitstop"]),
+			"poise_dmg": float(prof["poise_dmg"]),
 			"stun": stun, "chill": float(mods.get("chill_duration", 0.0)),
 			"burn_dps": float(mods.get("burn_dps", 0.0)),
 			"armor_shred": float(mods.get("armor_shred", 0.0)),

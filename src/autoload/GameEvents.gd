@@ -13,6 +13,7 @@ signal return_to_title_requested()
 signal return_to_hub_requested()
 signal special_cast(hero_id: String, weapon_id: String, special_data: Dictionary)
 signal dummy_struck(damage: int, is_crit: bool, source: String)
+signal hitstop_requested(duration: float, shake: float, priority: bool)
 
 # Dungeon Run Signals
 signal chamber_banner_requested(title: String, subtitle: String, color: Color)

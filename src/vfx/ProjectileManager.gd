@@ -49,6 +49,11 @@ func spawn_projectile(cfg: Dictionary) -> void:
 		"returning": false,
 		"explosive_radius": float(cfg.get("explosive_radius", 0.0)),
 		"source": String(cfg.get("source", "attack")),
+		"hitstun": float(cfg.get("hitstun", 0.16)),
+		"hitstop": float(cfg.get("hitstop", 0.026)),
+		"knockback": float(cfg.get("knockback", 155.0)),
+		"poise_dmg": float(cfg.get("poise_dmg", 24.0)),
+		"shake": float(cfg.get("shake", 2.8)),
 		"chill": float(cfg.get("chill", 0.0)),
 		"burn_dps": float(cfg.get("burn_dps", 0.0)),
 		"force_crit": bool(cfg.get("force_crit", false)),
@@ -183,22 +188,27 @@ func _find_nearest_enemy(origin: Vector2, enemies: Array, max_d: float) -> Node2
 
 
 func _hit_target_with_projectile(target: Node, pr: Dictionary) -> void:
-	if target.has_method("take_hit"):
-		# Training Dummy or Enemy interface
-		var dir_x := cos(float(pr["angle"]))
-		if target.has_method("receive_combat_hit"):
-			target.receive_combat_hit({
-				"damage": float(pr["damage"]),
-				"color": pr["color"],
-				"source": pr["source"],
-				"knockback": 120.0,
-				"dir": Vector2.from_angle(float(pr["angle"])),
-				"chill": float(pr["chill"]),
-				"burn_dps": float(pr["burn_dps"]),
-				"force_crit": bool(pr["force_crit"]),
-			})
-		else:
-			target.take_hit(float(pr["damage"]), bool(pr["force_crit"]), pr["color"], pr["source"], dir_x)
+	var dir_v := Vector2.from_angle(float(pr["angle"]))
+	var is_heavy: bool = String(pr["source"]) in ["charged", "special"] or bool(pr["force_crit"])
+	GameEvents.hitstop_requested.emit(float(pr.get("hitstop", 0.026)), float(pr.get("shake", 2.8)), is_heavy)
+	if vfx_layer != null:
+		vfx_layer.spawn_burst(pr["pos"], pr["color"], 8, 175.0, 3.6, 0.24)
+	if target.has_method("receive_combat_hit"):
+		target.receive_combat_hit({
+			"damage": float(pr["damage"]),
+			"color": pr["color"],
+			"source": pr["source"],
+			"knockback": float(pr.get("knockback", 155.0)),
+			"hitstun": float(pr.get("hitstun", 0.16)),
+			"hitstop": float(pr.get("hitstop", 0.026)),
+			"poise_dmg": float(pr.get("poise_dmg", 24.0)),
+			"dir": dir_v,
+			"chill": float(pr["chill"]),
+			"burn_dps": float(pr["burn_dps"]),
+			"force_crit": bool(pr["force_crit"]),
+		})
+	elif target.has_method("take_hit"):
+		target.take_hit(float(pr["damage"]), bool(pr["force_crit"]), pr["color"], pr["source"], dir_v.x)
 
 
 func _trigger_explosion(pr: Dictionary, enemies: Array) -> void:

@@ -48,6 +48,13 @@ var telegraph_pos: Vector2 = Vector2.ZERO
 var telegraph_radius: float = 110.0
 var anim_phase: float = 0.0
 var hit_flash: float = 0.0
+var hitstun_timer: float = 0.0
+var hit_shake_timer: float = 0.0
+var hurt_squash: float = 0.0
+var hurt_dir_x: float = 1.0
+var poise_meter: float = 0.0
+var poise_threshold: float = 280.0
+var stagger_cd: float = 0.0
 var spiral_angle: float = 0.0
 var split_count: int = 0
 var barrier_triggers: int = 0
@@ -126,6 +133,28 @@ func setup_boss(id: String, clone_mode: bool = false, custom_hp: float = -1.0) -
 	overhead_bar.owner_boss = self
 	overhead_bar.z_index = 25
 	add_child(overhead_bar)
+	poise_threshold = 340.0 if boss_id in ["saruman", "sauron"] else 265.0
+
+
+func _process(delta: float) -> void:
+	if not alive:
+		return
+	if hit_shake_timer > 0.0 or hurt_squash > 0.0:
+		hit_shake_timer = maxf(0.0, hit_shake_timer - delta)
+		hurt_squash = maxf(0.0, hurt_squash - delta * 6.5)
+		_apply_boss_hurt_transform()
+
+
+func _apply_boss_hurt_transform() -> void:
+	if anim_sprite == null:
+		return
+	var jx: float = sin(float(Time.get_ticks_msec()) * 0.16) * 7.5 * clampf(hit_shake_timer / 0.16, 0.0, 1.0) if hit_shake_timer > 0.0 else 0.0
+	var sx: float = boss_scale_val * (1.0 + hurt_squash * 0.22)
+	var sy: float = boss_scale_val * (1.0 - hurt_squash * 0.18)
+	anim_sprite.position = Vector2(jx, -boss_radius * 1.15)
+	anim_sprite.scale = Vector2(sx, sy)
+	anim_sprite.rotation = hurt_dir_x * hurt_squash * 0.18
+	LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 
 
 func _physics_process(delta: float) -> void:
@@ -133,7 +162,17 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if hit_flash > 0.0:
-		hit_flash = maxf(0.0, hit_flash - delta * 6.0)
+		hit_flash = maxf(0.0, hit_flash - delta * 5.2)
+	if stagger_cd > 0.0:
+		stagger_cd = maxf(0.0, stagger_cd - delta)
+	if hitstun_timer > 0.0:
+		hitstun_timer = maxf(0.0, hitstun_timer - delta)
+		velocity = velocity.move_toward(Vector2.ZERO, 950.0 * delta)
+		move_and_slide()
+		queue_redraw()
+		if overhead_bar != null:
+			overhead_bar.queue_redraw()
+		return
 	if aggro_hero_timer > 0.0:
 		aggro_hero_timer -= delta
 	if invisible_timer > 0.0:
@@ -466,11 +505,20 @@ func _hit_target(target: Node2D, dmg: float) -> void:
 		target.take_damage(dmg, global_position, self)
 
 
-func take_hit(raw_dmg: float, is_crit: bool, color: Color, _source: String, _dir_x: float = 0.0) -> void:
+func receive_combat_hit(payload: Dictionary) -> void:
 	if not alive:
 		return
+	var raw_dmg: float = float(payload.get("damage", 20.0))
+	var is_crit: bool = bool(payload.get("force_crit", false))
+	var color: Color = payload.get("color", Color.WHITE)
+	var source: String = String(payload.get("source", "attack"))
+	var dir_v: Vector2 = payload.get("dir", Vector2.RIGHT)
+	var poise_d: float = float(payload.get("poise_dmg", 32.0))
+	var crit_mult: float = float(payload.get("crit_mult", 1.68))
+
 	aggro_hero_timer = 6.0 # Player hitting Boromir peels him from Frodo & Sam!
 	if shield_immune:
+		hit_shake_timer = 0.08
 		if vfx_layer != null:
 			vfx_layer.spawn_damage_number(global_position + Vector2(0.0, -boss_radius - 16.0), 0, false, Color("#94a3b8"))
 		return
@@ -479,21 +527,58 @@ func take_hit(raw_dmg: float, is_crit: bool, color: Color, _source: String, _dir
 	if is_instance_valid(hero_ref) and hero_ref.get("mods") is Dictionary:
 		boss_mult = float(hero_ref.mods.get("boss_dmg_mult", 1.0))
 
-	var final_dmg := maxf(1.0, raw_dmg * boss_mult)
+	var final_dmg := maxf(1.0, raw_dmg * boss_mult * (crit_mult if is_crit and source != "burn" else 1.0))
 	if invisible_timer > 0.0:
 		invisible_timer = 0.0 # Striking Sauron breaks his Ring stealth!
 	hp -= final_dmg
-	hit_flash = 1.0
+
+	if source != "burn":
+		hit_flash = 1.0
+		hit_shake_timer = 0.14
+		hurt_squash = 0.85
+		hurt_dir_x = 1.0 if dir_v.x >= 0.0 else -1.0
+		if vfx_layer != null:
+			vfx_layer.spawn_burst(global_position + Vector2(0.0, -boss_radius * 0.7), color, 8 if is_crit else 5, 190.0, 3.8, 0.24)
+		# Accumulate Boss Poise -> triggers dramatic Stagger & interrupts windup without infinite stunlock!
+		if stagger_cd <= 0.0:
+			poise_meter += poise_d
+			if poise_meter >= poise_threshold:
+				poise_meter = 0.0
+				stagger_cd = 4.2
+				hitstun_timer = 0.48
+				charge_active_timer = 0.0
+				combo_followup_timer = 0.0
+				state = "move"
+				attack_cd = maxf(attack_cd, 0.65)
+				velocity = dir_v.normalized() * 190.0
+				GameEvents.hitstop_requested.emit(0.072, 10.0, true)
+				if vfx_layer != null:
+					vfx_layer.spawn_shockwave(global_position, boss_radius * 3.8, Color("#fde047"), 0.44, 7.0)
+					vfx_layer.spawn_text(global_position + Vector2(0.0, -boss_radius - 38.0), "STAGGERED!", Color("#fde047"), 17, true)
+		update_sprite_animation()
 
 	if vfx_layer != null:
 		vfx_layer.spawn_damage_number(global_position + Vector2(randf_range(-20.0, 20.0), -boss_radius - 14.0), int(round(final_dmg)), is_crit, color)
 
 	if hp <= 0.0:
 		alive = false
+		GameEvents.hitstop_requested.emit(0.095, 12.0, true)
 		if vfx_layer != null:
 			vfx_layer.spawn_ring(global_position, 180.0, glow_color, 8.0, 0.65)
 		boss_defeated.emit(boss_id, self)
 		queue_free()
+
+
+func take_hit(raw_dmg: float, is_crit: bool, color: Color, source: String, dir_x: float = 0.0) -> void:
+	receive_combat_hit({
+		"damage": raw_dmg,
+		"force_crit": is_crit,
+		"color": color,
+		"source": source,
+		"dir": Vector2(dir_x if absf(dir_x) > 0.01 else 1.0, 0.0),
+		"poise_dmg": 28.0 if source != "burn" else 0.0,
+		"crit_mult": 1.0,
+	})
 
 
 func apply_burn(dps: float, _dur: float = 3.0) -> void:
@@ -510,6 +595,37 @@ func apply_stun(_dur: float = 0.4) -> void:
 
 func apply_knockback(_imp: Vector2) -> void:
 	pass
+
+
+func update_sprite_animation() -> void:
+	if anim_sprite == null:
+		return
+	var alpha := 0.22 if invisible_timer > 0.0 else 1.0
+	var look_ang := aim_dir.angle() if (state == "windup" or attack_vis_timer > 0.0) else (velocity.angle() if velocity.length() > 10.0 else aim_dir.angle())
+	var dir_str := LPC.angle_to_dir(look_ang)
+	var want_a := "idle_" + dir_str
+	if hitstun_timer > 0.0:
+		want_a = "hurt"
+	elif state == "windup" or attack_vis_timer > 0.0:
+		want_a = attack_vis_mode + "_" + dir_str
+	elif velocity.length() > 10.0:
+		want_a = "walk_" + dir_str
+	if current_anim_name != want_a or not anim_sprite.is_playing():
+		if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
+			current_anim_name = want_a
+			anim_sprite.play(want_a)
+	if want_a == "hurt" and anim_sprite.frame > 2:
+		anim_sprite.frame = 2
+		anim_sprite.pause()
+	if hit_flash > 0.45:
+		anim_sprite.modulate = Color(2.8, 2.5, 2.3, alpha)
+	elif hit_flash > 0.08:
+		anim_sprite.modulate = Color(1.9, 0.55, 0.55, alpha)
+	else:
+		anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
+	if weapon_sprite != null:
+		weapon_sprite.visible = (want_a != "hurt")
+	_apply_boss_hurt_transform()
 
 
 func _draw() -> void:
@@ -537,20 +653,4 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, r + 18.0, Color(1.0, 0.72, 0.28, 0.22))
 		draw_arc(Vector2.ZERO, r + 18.0, 0.0, TAU, 36, Color("#ffe082", 0.95), 4.0, true)
 
-	if anim_sprite != null:
-		var look_ang := aim_dir.angle() if (state == "windup" or attack_vis_timer > 0.0) else (velocity.angle() if velocity.length() > 10.0 else aim_dir.angle())
-		var dir_str := LPC.angle_to_dir(look_ang)
-		var want_a := "idle_" + dir_str
-		if state == "windup" or attack_vis_timer > 0.0:
-			want_a = attack_vis_mode + "_" + dir_str
-		elif velocity.length() > 10.0:
-			want_a = "walk_" + dir_str
-		if current_anim_name != want_a or not anim_sprite.is_playing():
-			if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
-				current_anim_name = want_a
-				anim_sprite.play(want_a)
-		if hit_flash > 0.22:
-			anim_sprite.modulate = Color(2.4, 2.2, 2.0, alpha)
-		else:
-			anim_sprite.modulate = Color(1.0, 1.0, 1.0, alpha)
-		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
+	update_sprite_animation()

@@ -86,6 +86,10 @@ var telegraph_radius: float = 68.0
 
 var kb_vel: Vector2 = Vector2.ZERO
 var hit_flash: float = 0.0
+var hitstun_timer: float = 0.0
+var hit_shake_timer: float = 0.0
+var hurt_squash: float = 0.0
+var hurt_dir_x: float = 1.0
 var anim_phase: float = 0.0
 var facing_x: float = 1.0
 var chill_timer: float = 0.0
@@ -148,12 +152,34 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 	add_child(overhead_bar)
 
 
+func _process(delta: float) -> void:
+	# Animate high-frequency impact shudder & squash-stretch recoil at 60fps EVEN during hitstop freeze-frames!
+	if not alive:
+		return
+	if hit_shake_timer > 0.0 or hurt_squash > 0.0:
+		hit_shake_timer = maxf(0.0, hit_shake_timer - delta)
+		hurt_squash = maxf(0.0, hurt_squash - delta * 6.5)
+		_apply_hurt_transform()
+
+
+func _apply_hurt_transform() -> void:
+	if anim_sprite == null:
+		return
+	var jx: float = sin(float(Time.get_ticks_msec()) * 0.16) * 6.5 * clampf(hit_shake_timer / 0.16, 0.0, 1.0) if hit_shake_timer > 0.0 else 0.0
+	var sx: float = sprite_scale_val * (1.0 + hurt_squash * 0.28)
+	var sy: float = sprite_scale_val * (1.0 - hurt_squash * 0.24)
+	anim_sprite.position = Vector2(jx, -unit_radius * 0.95)
+	anim_sprite.scale = Vector2(sx, sy)
+	anim_sprite.rotation = hurt_dir_x * hurt_squash * 0.26
+	LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
+
+
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
 
 	if hit_flash > 0.0:
-		hit_flash = maxf(0.0, hit_flash - delta * 6.0)
+		hit_flash = maxf(0.0, hit_flash - delta * 5.2)
 	if aggro_hero_timer > 0.0:
 		aggro_hero_timer -= delta
 	if chill_timer > 0.0:
@@ -167,17 +193,22 @@ func _physics_process(delta: float) -> void:
 			if not alive:
 				return
 
-	# Knockback physics & wall-slam check
-	if kb_vel.length() > 14.0:
-		velocity = kb_vel
-		var hit_wall := move_and_slide()
-		kb_vel = kb_vel.move_toward(Vector2.ZERO, 1550.0 * delta)
-		if hit_wall and kb_vel.length() > 210.0:
-			kb_vel = Vector2.ZERO
-			stun_timer = maxf(stun_timer, 0.45)
-			take_hit(42.0, true, Color("#fde047"), "wall_slam", 0.0)
-			if not alive:
-				return
+	# Hitstun / Stagger Recovery Frames (with smooth knockback slide & wall-slam check!)
+	if hitstun_timer > 0.0 or kb_vel.length() > 14.0:
+		if hitstun_timer > 0.0:
+			hitstun_timer = maxf(0.0, hitstun_timer - delta)
+		if kb_vel.length() > 14.0:
+			velocity = kb_vel
+			var hit_wall := move_and_slide()
+			kb_vel = kb_vel.move_toward(Vector2.ZERO, 1450.0 * delta)
+			if hit_wall and kb_vel.length() > 200.0:
+				kb_vel = Vector2.ZERO
+				stun_timer = maxf(stun_timer, 0.48)
+				take_hit(42.0, true, Color("#fde047"), "wall_slam", 0.0)
+				if not alive:
+					return
+		else:
+			velocity = Vector2.ZERO
 		queue_redraw()
 		return
 
@@ -365,26 +396,79 @@ func _damage_target(target: Node2D, dmg: float) -> void:
 		target.take_damage(dmg, global_position, self)
 
 
-func take_hit(raw_dmg: float, is_crit: bool, color: Color, source: String, dir_x: float = 0.0) -> void:
+func receive_combat_hit(payload: Dictionary) -> void:
 	if not alive:
 		return
-	if source != "burn" and source != "self":
-		aggro_hero_timer = 5.5 # Hero striking a hunter peels it off Frodo & Sam!
-	var final_dmg := maxf(1.0, raw_dmg)
-	var armor_shred := 0.0
-	if is_instance_valid(hero_ref) and hero_ref.get("mods") is Dictionary:
-		armor_shred = float(hero_ref.mods.get("armor_shred", 0.0))
+	var raw_dmg: float = float(payload.get("damage", 15.0))
+	var is_crit: bool = bool(payload.get("force_crit", false))
+	var color: Color = payload.get("color", Color.WHITE)
+	var source: String = String(payload.get("source", "attack"))
+	var dir_v: Vector2 = payload.get("dir", Vector2.RIGHT)
+	if dir_v.length() < 0.01:
+		dir_v = Vector2(1.0 if facing_x >= 0.0 else -1.0, 0.0)
+	else:
+		dir_v = dir_v.normalized()
+	var req_kb: float = float(payload.get("knockback", 180.0))
+	var req_hitstun: float = float(payload.get("hitstun", 0.20))
+	var req_stun: float = float(payload.get("stun", 0.0))
+	var chill_d: float = float(payload.get("chill", 0.0))
+	var burn_d: float = float(payload.get("burn_dps", 0.0))
+	var crit_mult: float = float(payload.get("crit_mult", 1.68))
 
-	if armor > 0.0:
+	if source != "burn" and source != "self":
+		aggro_hero_timer = 5.5
+	var final_dmg := maxf(1.0, raw_dmg * (crit_mult if is_crit and source != "burn" else 1.0))
+	var armor_shred := float(payload.get("armor_shred", 0.0))
+	if is_instance_valid(hero_ref) and hero_ref.get("mods") is Dictionary:
+		armor_shred = maxf(armor_shred, float(hero_ref.mods.get("armor_shred", 0.0)))
+
+	var had_armor: bool = armor > 0.0
+	if had_armor:
 		var a_dmg := final_dmg * (1.0 + armor_shred)
 		armor = maxf(0.0, armor - a_dmg)
 		hp -= final_dmg * 0.35
 	else:
 		hp -= final_dmg
 
-	hit_flash = 1.0
-	if absf(dir_x) > 0.01 and not is_miniboss:
-		kb_vel += Vector2(dir_x, randf_range(-0.25, 0.25)).normalized() * 210.0
+	var armor_broken: bool = had_armor and armor <= 0.0
+	if chill_d > 0.0:
+		apply_chill(chill_d)
+	if burn_d > 0.0:
+		apply_burn(burn_d, 3.0)
+	if req_stun > 0.0:
+		apply_stun(req_stun)
+
+	if source != "burn":
+		hit_flash = 1.0
+		hit_shake_timer = 0.16
+		hurt_squash = 1.0
+		hurt_dir_x = 1.0 if dir_v.x >= 0.0 else -1.0
+		if vfx_layer != null:
+			vfx_layer.spawn_burst(global_position + Vector2(0.0, -unit_radius * 0.6), color, 6 if not is_crit else 11, 180.0, 3.4, 0.22)
+
+		if armor_broken:
+			# Shattering Armor triggers a massive stagger & interrupts any attack windup!
+			hitstun_timer = maxf(hitstun_timer, 0.65)
+			if state == "windup":
+				state = "chase"
+				attack_cd = maxf(attack_cd, 0.55)
+			apply_knockback(dir_v * maxf(req_kb, 310.0))
+			GameEvents.hitstop_requested.emit(0.068, 8.5, true)
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(global_position, unit_radius * 3.0, Color("#fde047"), 0.38, 6.0)
+				vfx_layer.spawn_text(global_position + Vector2(0.0, -unit_radius - 34.0), "ARMOR BREAK!", Color("#fde047"), 15, true)
+		elif armor <= 0.0:
+			# Unarmored enemies genuinely STAGGER and get interrupted out of attack windups!
+			var stun_scale: float = 0.55 if is_miniboss else (0.78 if unit_radius >= 32.0 else 1.0)
+			hitstun_timer = maxf(hitstun_timer, req_hitstun * stun_scale)
+			if state == "windup" and (not is_miniboss or req_hitstun >= 0.28):
+				state = "chase"
+				attack_cd = maxf(attack_cd, 0.38)
+			apply_knockback(dir_v * req_kb)
+		else:
+			# Armored poise resists full stagger, but still recoils slightly & shudders!
+			apply_knockback(dir_v * (req_kb * 0.30))
+		update_sprite_animation()
 
 	if vfx_layer != null:
 		vfx_layer.spawn_damage_number(global_position + Vector2(randf_range(-16.0, 16.0), -unit_radius - 12.0), int(round(final_dmg)), is_crit, color)
@@ -392,10 +476,27 @@ func take_hit(raw_dmg: float, is_crit: bool, color: Color, source: String, dir_x
 
 	if hp <= 0.0:
 		alive = false
+		if source != "self" and source != "burn":
+			GameEvents.hitstop_requested.emit(0.085 if is_miniboss else 0.056, 8.0 if is_miniboss else 4.5, true)
 		if vfx_layer != null:
-			vfx_layer.spawn_ring(global_position, unit_radius * 2.2, accent_color, 4.0, 0.32)
+			vfx_layer.spawn_ring(global_position, unit_radius * 2.4, accent_color, 5.0, 0.34)
+			vfx_layer.spawn_burst(global_position, color, 14 if is_miniboss else 9, 230.0, 4.2, 0.34)
 		died.emit(self, gold_drop, mithril_drop, is_miniboss)
 		queue_free()
+
+
+func take_hit(raw_dmg: float, is_crit: bool, color: Color, source: String, dir_x: float = 0.0) -> void:
+	var d_vec := Vector2(dir_x, randf_range(-0.22, 0.22)).normalized() if absf(dir_x) > 0.01 else Vector2(facing_x, 0.0)
+	receive_combat_hit({
+		"damage": raw_dmg,
+		"force_crit": is_crit,
+		"color": color,
+		"source": source,
+		"dir": d_vec,
+		"knockback": 210.0 if absf(dir_x) > 0.01 else 140.0,
+		"hitstun": 0.20 if source != "burn" else 0.0,
+		"crit_mult": 1.0,
+	})
 
 
 func apply_burn(dps: float, duration: float = 3.2) -> void:
@@ -416,6 +517,45 @@ func apply_stun(duration: float = 0.65) -> void:
 func apply_knockback(impulse: Vector2) -> void:
 	var resist: float = 0.32 if is_miniboss else (0.45 if unit_radius >= 34.0 else 1.0)
 	kb_vel += impulse * resist
+
+
+func update_sprite_animation() -> void:
+	if anim_sprite == null:
+		return
+	var look_ang := aim_dir.angle() if state == "windup" else (velocity.angle() if velocity.length() > 12.0 else aim_dir.angle())
+	var dir_str := LPC.angle_to_dir(look_ang)
+	var want_a := "idle_" + dir_str
+	if hitstun_timer > 0.0 or stun_timer > 0.0:
+		want_a = "hurt"
+	elif state == "windup":
+		if visual_kind in ["goblin_archer", "uruk_crossbow"]:
+			want_a = "shoot_" + dir_str
+		elif visual_kind in ["dunland_pyromancer", "haradrim_sorcerer", "barrow_wight", "moria_drummer"]:
+			want_a = "cast_" + dir_str
+		else:
+			want_a = "slash_" + dir_str
+	elif velocity.length() > 14.0:
+		want_a = "walk_" + dir_str
+	if current_anim_name != want_a or not anim_sprite.is_playing():
+		if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
+			current_anim_name = want_a
+			anim_sprite.play(want_a)
+	if want_a == "hurt" and anim_sprite.frame > 2:
+		anim_sprite.frame = 2
+		anim_sprite.pause()
+	if hit_flash > 0.45:
+		anim_sprite.modulate = Color(2.8, 2.5, 2.3, 1.0)
+	elif hit_flash > 0.08:
+		anim_sprite.modulate = Color(1.9, 0.55, 0.55, 1.0)
+	elif chill_timer > 0.0:
+		anim_sprite.modulate = Color(0.75, 0.95, 1.3, 1.0)
+	elif burn_timer > 0.0:
+		anim_sprite.modulate = Color(1.35, 0.82, 0.65, 1.0)
+	else:
+		anim_sprite.modulate = Color.WHITE
+	if weapon_sprite != null:
+		weapon_sprite.visible = (want_a != "hurt")
+	_apply_hurt_transform()
 
 
 func _draw() -> void:
@@ -447,33 +587,8 @@ func _draw() -> void:
 	if is_miniboss:
 		draw_arc(Vector2(0.0, 4.0), r + 9.0, 0.0, TAU, 32, Color("#fbbf24", 0.7), 2.6, true)
 
-	# Update 4-directional LPC AnimatedSprite2D state & tint!
-	if anim_sprite != null:
-		var look_ang := aim_dir.angle() if state == "windup" else (velocity.angle() if velocity.length() > 12.0 else aim_dir.angle())
-		var dir_str := LPC.angle_to_dir(look_ang)
-		var want_a := "idle_" + dir_str
-		if state == "windup":
-			if visual_kind in ["goblin_archer", "uruk_crossbow"]:
-				want_a = "shoot_" + dir_str
-			elif visual_kind in ["dunland_pyromancer", "haradrim_sorcerer", "barrow_wight", "moria_drummer"]:
-				want_a = "cast_" + dir_str
-			else:
-				want_a = "slash_" + dir_str
-		elif velocity.length() > 14.0:
-			want_a = "walk_" + dir_str
-		if current_anim_name != want_a or not anim_sprite.is_playing():
-			if anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation(want_a):
-				current_anim_name = want_a
-				anim_sprite.play(want_a)
-		if hit_flash > 0.2:
-			anim_sprite.modulate = Color(2.4, 2.2, 2.0, 1.0)
-		elif chill_timer > 0.0:
-			anim_sprite.modulate = Color(0.75, 0.95, 1.3, 1.0)
-		elif burn_timer > 0.0:
-			anim_sprite.modulate = Color(1.35, 0.82, 0.65, 1.0)
-		else:
-			anim_sprite.modulate = Color.WHITE
-		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
+	# Update 4-directional LPC AnimatedSprite2D state, hurt recoil frames & tint!
+	update_sprite_animation()
 
 	# Non-humanoid beasts (Warg / Crebain) use custom articulated silhouettes; humanoids use AnimatedSprite2D!
 	if anim_sprite == null:

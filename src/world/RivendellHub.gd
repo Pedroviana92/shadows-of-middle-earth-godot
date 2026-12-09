@@ -14,6 +14,8 @@ var proj_manager: Node2D
 var training_dummy: StaticBody2D
 var camera: Camera2D
 var shake_strength: float = 0.0
+var hit_stop_timer: float = 0.0
+var _hitstop_frozen: bool = false
 
 var stations: Array[Dictionary] = []
 var nearest_station: Dictionary = {}
@@ -65,7 +67,26 @@ func _ready() -> void:
 	hero.add_child(camera)
 
 	GameEvents.loadout_changed.connect(_on_loadout_changed)
+	if not GameEvents.hitstop_requested.is_connected(_on_hitstop_requested):
+		GameEvents.hitstop_requested.connect(_on_hitstop_requested)
 	refresh_onboarding_target()
+
+
+func _exit_tree() -> void:
+	if GameEvents.hitstop_requested.is_connected(_on_hitstop_requested):
+		GameEvents.hitstop_requested.disconnect(_on_hitstop_requested)
+
+
+func _on_hitstop_requested(duration: float, shake: float = 0.0, _priority: bool = false) -> void:
+	if shake > 0.0:
+		add_camera_shake(shake * 0.75)
+	hit_stop_timer = maxf(hit_stop_timer, clampf(duration, 0.018, 0.075))
+	if not _hitstop_frozen:
+		_hitstop_frozen = true
+		if is_instance_valid(hero):
+			hero.set_physics_process(false)
+		if is_instance_valid(proj_manager):
+			proj_manager.set_physics_process(false)
 
 
 func _build_lighting_and_floor() -> void:
@@ -290,6 +311,24 @@ func _on_loadout_changed(hero_id: String, weapon_id: String) -> void:
 
 
 func _process(delta: float) -> void:
+	if hit_stop_timer > 0.0:
+		hit_stop_timer = maxf(0.0, hit_stop_timer - delta)
+		if shake_strength > 0.1 and camera != null:
+			camera.offset = Vector2(randf_range(-shake_strength, shake_strength), randf_range(-shake_strength, shake_strength))
+		if hit_stop_timer <= 0.0 and _hitstop_frozen:
+			_hitstop_frozen = false
+			if is_instance_valid(hero):
+				hero.set_physics_process(true)
+			if is_instance_valid(proj_manager):
+				proj_manager.set_physics_process(true)
+		return
+	elif _hitstop_frozen:
+		_hitstop_frozen = false
+		if is_instance_valid(hero):
+			hero.set_physics_process(true)
+		if is_instance_valid(proj_manager):
+			proj_manager.set_physics_process(true)
+
 	beacon_phase += delta * 4.5
 
 	var t := Time.get_ticks_msec() * 0.006

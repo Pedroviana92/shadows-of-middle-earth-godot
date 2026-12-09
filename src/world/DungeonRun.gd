@@ -28,6 +28,8 @@ var canvas_mod: CanvasModulate
 var floor_layer: Node2D
 var brazier_lights: Array[PointLight2D] = []
 var hit_stop_timer: float = 0.0
+var hit_stop_cooldown: float = 0.0
+var _hitstop_frozen: bool = false
 var camera_trauma: float = 0.0
 var celebration_timer: float = 0.0
 var celebration_firework_tick: float = 0.0
@@ -155,7 +157,23 @@ func _ready() -> void:
 	SaveManager.current_save["stats"] = stats
 	SaveManager.persist()
 
+	if not GameEvents.hitstop_requested.is_connected(_on_hitstop_requested):
+		GameEvents.hitstop_requested.connect(_on_hitstop_requested)
+
 	start_chamber(0, 1, "combat")
+
+
+func _exit_tree() -> void:
+	if GameEvents.hitstop_requested.is_connected(_on_hitstop_requested):
+		GameEvents.hitstop_requested.disconnect(_on_hitstop_requested)
+
+
+func _on_hitstop_requested(duration: float, shake: float = 0.0, priority: bool = false) -> void:
+	if is_paused or run_over:
+		return
+	if shake > 0.0:
+		add_camera_shake(shake)
+	trigger_hit_stop(duration, priority)
 
 
 func _process(delta: float) -> void:
@@ -167,9 +185,23 @@ func _process(delta: float) -> void:
 	if is_paused:
 		return
 
+	if hit_stop_cooldown > 0.0:
+		hit_stop_cooldown = maxf(0.0, hit_stop_cooldown - delta)
+
 	if hit_stop_timer > 0.0:
 		hit_stop_timer = maxf(0.0, hit_stop_timer - delta)
+		if not _hitstop_frozen:
+			_set_combat_frozen(true)
+		# Keep camera punch & impact vibration alive at full 60fps during hitstop!
+		if camera_trauma > 0.01 and is_instance_valid(camera):
+			var mag_hs := camera_trauma * camera_trauma * 18.0
+			camera.offset = Vector2(randf_range(-mag_hs, mag_hs), randf_range(-mag_hs, mag_hs))
+			camera_trauma = maxf(0.0, camera_trauma - delta * 2.2)
+		if hit_stop_timer <= 0.0:
+			_set_combat_frozen(false)
 		return
+	elif _hitstop_frozen:
+		_set_combat_frozen(false)
 
 	_time += delta
 	run_time += delta
@@ -229,10 +261,32 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _set_combat_frozen(frozen: bool) -> void:
+	_hitstop_frozen = frozen
+	var active := (not frozen) and (not is_paused)
+	if is_instance_valid(hero):
+		hero.set_physics_process(active)
+	for e in active_enemies:
+		if is_instance_valid(e):
+			e.set_physics_process(active)
+	for b in active_bosses:
+		if is_instance_valid(b):
+			b.set_physics_process(active)
+	for a in active_allies:
+		if is_instance_valid(a):
+			a.set_physics_process(active)
+	if is_instance_valid(projectile_mgr):
+		projectile_mgr.set_physics_process(active)
+
+
 func set_run_paused(paused: bool) -> void:
 	is_paused = paused
+	if not paused:
+		hit_stop_timer = 0.0
+		_hitstop_frozen = false
 	if is_instance_valid(hero):
 		hero.input_locked = paused
+		hero.set_physics_process(not paused)
 	for e in active_enemies:
 		if is_instance_valid(e):
 			e.set_physics_process(not paused)
@@ -681,12 +735,20 @@ func add_camera_shake(amount: float) -> void:
 	camera_trauma = minf(1.2, camera_trauma + clampf(amount / 18.0, 0.14, 0.65))
 
 
-func trigger_hit_stop(duration: float = 0.042) -> void:
-	hit_stop_timer = maxf(hit_stop_timer, clampf(duration, 0.015, 0.085))
+func trigger_hit_stop(duration: float = 0.042, priority: bool = false) -> void:
+	if not priority and hit_stop_cooldown > 0.0:
+		return
+	var clamped := clampf(duration, 0.018, 0.095)
+	if clamped > hit_stop_timer:
+		hit_stop_timer = clamped
+	if not priority:
+		hit_stop_cooldown = 0.055
+	if not _hitstop_frozen and not is_paused:
+		_set_combat_frozen(true)
 
 
 func _on_hero_damaged(_amount: int) -> void:
-	trigger_hit_stop(0.045)
+	trigger_hit_stop(0.050, true)
 	add_camera_shake(9.5)
 	screen_flash_requested.emit(Color("#ef4444"), 0.72)
 

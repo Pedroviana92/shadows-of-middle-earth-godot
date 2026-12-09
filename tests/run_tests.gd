@@ -143,15 +143,53 @@ func _run_all_tests() -> void:
 	idm2.set_prompt_override("")
 	run_ui._refresh_live_hud()
 
-	# Test Hit-Impact & Getting-Hit Feedback (Hit-stop, Camera Shake, Crimson Flash!)
+	# Test Hit-Impact & Getting-Hit Feedback (True Hitstop Freeze, Player Recovery Frames, Hurt Recoil, Camera Shake, Crimson Flash!)
 	run.hit_stop_timer = 0.0
+	run.hit_stop_cooldown = 0.0
 	run.camera_trauma = 0.0
 	run_ui.flash_alpha = 0.0
-	run.hero.take_damage(12.0, run.hero.global_position + Vector2(0.0, -40.0))
-	_assert(run.hit_stop_timer > 0.0, "Taking damage triggers hit-stop freeze-frame")
+	run.hero.take_damage(22.0, run.hero.global_position + Vector2(0.0, -40.0))
+	_assert(run.hit_stop_timer > 0.0 and run._hitstop_frozen, "Taking damage triggers true combat-freezing hitstop")
+	_assert(run.hero.hitstun_timer > 0.1 and run.hero.hurt_kb_vel.length() > 100.0 and run.hero.hurt_squash > 0.5, "Player taking damage enters hurt recovery frames with recoil knockback & squash")
+	run.hero._update_visual_animation(0.02)
+	_assert(run.hero.current_anim_name == "hurt", "Player plays LPC 'hurt' recoil animation during recovery frames")
 	_assert(run.camera_trauma > 0.2, "Taking damage triggers camera trauma shake")
 	_assert(run_ui.flash_alpha > 0.1, "Taking damage triggers crimson screen damage flash")
+	run._process(0.12)
+	_assert(not run._hitstop_frozen, "Hitstop cleanly unfreezes combat after freeze-frame duration")
+	run.hero.hitstun_timer = 0.0
+	run.hero.invuln_timer = 0.0
+
+	# Test Weapon-Weighted Impact Profiles & Enemy Windup Interrupt + Hurt Recoil!
+	run.hero.apply_loadout("aragorn", "twin_daggers", run.hero.mods)
+	var prof_light: Dictionary = run.hero.get_weapon_impact_profile("attack", false)
+	run.hero.apply_loadout("gimli", "hammer", run.hero.mods)
+	var prof_heavy: Dictionary = run.hero.get_weapon_impact_profile("attack", false)
+	var prof_charged: Dictionary = run.hero.get_weapon_impact_profile("charged", true)
+	_assert(float(prof_heavy["hitstun"]) > float(prof_light["hitstun"]) and float(prof_heavy["hitstop"]) > float(prof_light["hitstop"]), "Heavy weapons inflict longer hitstun & hitstop than light weapons")
+	_assert(float(prof_charged["hitstun"]) > float(prof_heavy["hitstun"]), "Charged Strikes amplify hitstun stagger")
+
+	var test_en: CharacterBody2D = run.active_enemies[0]
+	test_en.armor = 0.0
+	test_en.state = "windup"
 	run.hit_stop_timer = 0.0
+	run.hit_stop_cooldown = 0.0
+	run.hero._apply_hit_to_target(test_en, 18.0, Color.WHITE, "attack", false, 220.0, 0.0)
+	_assert(test_en.hitstun_timer > 0.15 and test_en.state != "windup", "Striking an unarmored enemy staggers it & interrupts its attack windup")
+	_assert(run.hit_stop_timer > 0.0 and run._hitstop_frozen, "Player strike hitting enemy triggers true combat-freezing hitstop")
+	test_en.update_sprite_animation()
+	_assert(test_en.current_anim_name == "hurt", "Staggered enemy plays LPC 'hurt' recoil animation")
+	run._process(0.12)
+
+	# Test Armored Enemy Armor-Break Super-Stagger!
+	test_en.armor = 10.0
+	test_en.max_armor = 50.0
+	test_en.hitstun_timer = 0.0
+	test_en.state = "windup"
+	test_en.receive_combat_hit({"damage": 25.0, "force_crit": false, "color": Color.WHITE, "source": "attack", "dir": Vector2.RIGHT, "knockback": 220.0, "hitstun": 0.22})
+	_assert(test_en.armor <= 0.0 and test_en.hitstun_timer >= 0.60 and test_en.state != "windup", "Shattering enemy Armor triggers dramatic Armor-Break super-stagger")
+	run._process(0.12)
+	run.hero.apply_loadout("legolas", "bow", run.hero.mods)
 
 	# Test ALL 28 Hero x Weapon Signature Specials!
 	var specials_ok := 0
@@ -286,6 +324,15 @@ func _run_all_tests() -> void:
 	bor.current_attack = "sword_combo"
 	bor._execute_boss_attack(run.hero)
 	_assert((run.hero.hp + run.hero.shield) < hp_pre_sword, "Corrupted Boromir sword combo actively strikes and damages the player")
+	# Verify Boss Poise Stagger!
+	bor.stagger_cd = 0.0
+	bor.poise_meter = bor.poise_threshold - 10.0
+	bor.state = "windup"
+	bor.receive_combat_hit({"damage": 40.0, "force_crit": true, "color": Color.WHITE, "source": "charged", "dir": Vector2.RIGHT, "poise_dmg": 80.0})
+	_assert(bor.hitstun_timer >= 0.40 and bor.state != "windup", "Breaking Boss Poise triggers Boss Stagger & cancels windup")
+	bor.update_sprite_animation()
+	_assert(bor.current_anim_name == "hurt", "Staggered Boss plays LPC 'hurt' recoil animation")
+	run._process(0.15)
 	bor.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert("boromir" in save_mgr.current_save["unlocked_heroes"], "Defeating Boromir unlocks Hero: Boromir")
 	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible and run.pending_auto_boon_timer > 0.0, "Defeating Boromir triggers boss celebration banner & auto Victory Boon")
@@ -309,6 +356,7 @@ func _run_all_tests() -> void:
 	for u in run.active_enemies.duplicate():
 		if is_instance_valid(u):
 			u.take_hit(99999.0, false, Color.WHITE, "qa", 0.0)
+	run._process(0.10) # Clear kill hitstop freeze-frame
 	run._process(0.016)
 	_assert(not sar.shield_immune, "Slaying Uruk guards shatters Saruman's barrier")
 	sar.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
