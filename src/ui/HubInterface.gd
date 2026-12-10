@@ -9,6 +9,7 @@ var hud_root: Control
 var modal_backdrop: ColorRect
 var modal_scroll: ScrollContainer
 var modal_content: VBoxContainer
+var active_inner_scroll: ScrollContainer = null
 
 var controls_lbl: Label
 var mithril_lbl: Label
@@ -224,13 +225,17 @@ func _build_modal_shell() -> void:
 
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size = Vector2(1120, 620)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	frame.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.06, 0.075, 0.13, 0.98), Color("#d4af37"), 12, 16))
 	center.add_child(frame)
 
 	modal_scroll = ScrollContainer.new()
+	modal_scroll.custom_minimum_size = Vector2(1088, 588)
 	modal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	modal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	modal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	modal_scroll.follow_focus = true
 	frame.add_child(modal_scroll)
 
 	modal_content = VBoxContainer.new()
@@ -264,6 +269,13 @@ func _process(delta: float) -> void:
 		if ach_timer <= 0.0:
 			ach_banner_wrap.visible = false
 			_play_next_achievement_banner()
+	if modal_backdrop.visible:
+		# Smooth Right-Stick scrolling inside any Hub modal (especially Shrine of Completion Runestones!)
+		var rs := InputDeviceManager.get_best_right_stick()
+		if absf(rs.y) > 0.24:
+			var sc_target := _get_active_scroll_container()
+			if sc_target != null:
+				sc_target.scroll_vertical = maxi(0, sc_target.scroll_vertical + int(round(rs.y * 460.0 * delta)))
 	if hub_ref != null and not modal_backdrop.visible:
 		if not hub_ref.nearest_station.is_empty():
 			var st: Dictionary = hub_ref.nearest_station
@@ -276,8 +288,36 @@ func _process(delta: float) -> void:
 		interact_btn.visible = false
 
 
+func _get_active_scroll_container() -> ScrollContainer:
+	if active_inner_scroll != null and is_instance_valid(active_inner_scroll) and active_inner_scroll.is_inside_tree():
+		return active_inner_scroll
+	return modal_scroll
+
+
 func _input(event: InputEvent) -> void:
 	if modal_backdrop.visible:
+		if event is InputEventMouseButton and event.pressed:
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				var sc_target := _get_active_scroll_container()
+				if sc_target != null:
+					var step_px: int = -56 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 56
+					var vbar := sc_target.get_v_scroll_bar()
+					var max_v: int = int(maxf(0.0, vbar.max_value - vbar.page)) if (vbar != null and vbar.max_value > 1.0) else 4000
+					sc_target.scroll_vertical = clampi(sc_target.scroll_vertical + step_px, 0, maxi(0, max_v))
+					get_viewport().set_input_as_handled()
+					return
+		if event is InputEventKey and event.pressed:
+			var ke := event as InputEventKey
+			if ke.keycode == KEY_PAGEUP or ke.keycode == KEY_PAGEDOWN:
+				var sc_target := _get_active_scroll_container()
+				if sc_target != null:
+					var step_pg: int = -220 if ke.keycode == KEY_PAGEUP else 220
+					var vbar_pg := sc_target.get_v_scroll_bar()
+					var max_pg: int = int(maxf(0.0, vbar_pg.max_value - vbar_pg.page)) if (vbar_pg != null and vbar_pg.max_value > 1.0) else 4000
+					sc_target.scroll_vertical = clampi(sc_target.scroll_vertical + step_pg, 0, maxi(0, max_pg))
+					get_viewport().set_input_as_handled()
+					return
 		if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 			close_modal()
 			get_viewport().set_input_as_handled()
@@ -444,11 +484,17 @@ func _on_ui_tab_step_requested(step: int) -> void:
 
 func _open_modal_base(modal_id: String, eyebrow_txt: String, title_txt: String) -> void:
 	active_modal = modal_id
+	active_inner_scroll = null
 	modal_backdrop.visible = true
+	if modal_scroll != null:
+		modal_scroll.scroll_vertical = 0
 	UITheme.set_active_modal_root(modal_backdrop)
 	if hub_ref != null and hub_ref.hero != null:
 		hub_ref.hero.input_locked = true
+		hub_ref.hero.velocity = Vector2.ZERO
+		hub_ref.hero.is_charging = false
 	for ch in modal_content.get_children():
+		modal_content.remove_child(ch)
 		ch.queue_free()
 
 	var bar := HBoxContainer.new()
@@ -484,9 +530,11 @@ func close_modal() -> void:
 		SaveManager.current_save["onboarding"]["intro_seen"] = true
 		SaveManager.persist()
 	active_modal = ""
+	active_inner_scroll = null
 	modal_backdrop.visible = false
 	UITheme.clear_active_modal_root(modal_backdrop)
 	if hub_ref != null and hub_ref.hero != null:
+		hub_ref.hero.absorb_post_modal_input(0.24)
 		hub_ref.hero.input_locked = false
 	GameEvents.modal_closed.emit()
 	refresh_hud()
@@ -1358,13 +1406,26 @@ func open_achievements_modal() -> void:
 		)
 		tab_row.add_child(tb)
 
+	# Dedicated ScrollContainer so Header, 100% Progress Bar & Category Tabs stay pinned while Runestones scroll smoothly!
+	var ach_scroll := ScrollContainer.new()
+	ach_scroll.name = "AchievementsScroll"
+	ach_scroll.custom_minimum_size = Vector2(1060, 385)
+	ach_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ach_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ach_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ach_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	ach_scroll.follow_focus = true
+	modal_content.add_child(ach_scroll)
+	active_inner_scroll = ach_scroll
+
 	# 3-Column Carved Elvish Runestone Grid (Hidden Achievements stay 100% hidden until prerequisite unlocked!)
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	modal_content.add_child(grid)
+	ach_scroll.add_child(grid)
 
 	var shown_any := false
 	for ach in DataRegistry.ACHIEVEMENTS:
@@ -1377,53 +1438,76 @@ func open_achievements_modal() -> void:
 		var prog := SaveManager.get_achievement_progress(ach)
 		var is_sec: bool = not String(ach.get("hidden_until", "")).is_empty()
 
-		# Sculpted Carved Elvish Stone Slab Styling!
+		# Sculpted Carved Elvish Stone Slab Styling (MOUSE_FILTER_PASS so wheel scrolling NEVER gets swallowed!)
 		var stone_bg := Color(0.11, 0.10, 0.17, 0.98) if is_done else Color(0.065, 0.072, 0.10, 0.94)
 		var stone_border := Color("#fde047") if (is_done and not is_sec) else (Color("#62f2b0") if (is_done and is_sec) else Color("#475569"))
 		var stone := PanelContainer.new()
-		stone.custom_minimum_size = Vector2(340, 152)
+		stone.custom_minimum_size = Vector2(334, 158)
 		stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stone.mouse_filter = Control.MOUSE_FILTER_PASS
 		var ssb := UITheme.make_panel_style(stone_bg, stone_border, 2 if is_done else 1, 10, 10)
 		stone.add_theme_stylebox_override("panel", ssb)
 		grid.add_child(stone)
 
 		var sv := VBoxContainer.new()
 		sv.add_theme_constant_override("separation", 4)
+		sv.mouse_filter = Control.MOUSE_FILTER_PASS
 		stone.add_child(sv)
 
 		# Carved Elvish Script Inscription Row
 		var top_r := HBoxContainer.new()
+		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sv.add_child(top_r)
 		var elv := UITheme.make_tolkien_label("~ %s ~" % String(ach.get("elvish", "ELENATH")), 9.5, Color("#fde047") if is_done else Color("#94a3b8", 0.72), true)
 		elv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		elv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_r.add_child(elv)
 		var seal := UITheme.make_label("[ILLUMINATED]" if is_done else String(prog["text"]), 9.5, Color("#4ade80") if is_done else Color("#7dd3fc"))
+		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_r.add_child(seal)
 
 		# Achievement Title
 		var nm := UITheme.make_tolkien_label(String(ach["name"]), 14.5, Color("#fef08a") if is_done else Color("#e2e8f0"), false)
 		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sv.add_child(nm)
 
 		# Stone Divider
 		var div := ColorRect.new()
 		div.custom_minimum_size = Vector2(0.0, 1.5)
 		div.color = Color(stone_border.r, stone_border.g, stone_border.b, 0.45)
+		div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sv.add_child(div)
 
 		var ds := UITheme.make_label(String(ach["desc"]), 10.5, Color("#cbd5e1") if is_done else Color("#94a3b8"))
 		ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ds.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sv.add_child(ds)
 
 		var sp_s := Control.new()
 		sp_s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sp_s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sv.add_child(sp_s)
 
-		var rew := UITheme.make_label("* %s" % String(ach.get("reward_text", "")), 10, Color("#fde047") if is_done else Color("#c084fc"))
-		rew.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sv.add_child(rew)
+		# Focusable Runestone Footer Button so D-Pad / Left Stick smoothly navigates & auto-scrolls every Runestone!
+		var rew_btn := Button.new()
+		rew_btn.text = "* %s" % String(ach.get("reward_text", "Runestone Mastery"))
+		rew_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		rew_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rew_btn.add_theme_font_size_override("font_size", 10)
+		rew_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		UITheme.style_button(rew_btn, is_done, Color("#fde047") if is_done else Color("#c084fc"))
+		var cap_name := String(ach["name"])
+		var cap_prog := "[ILLUMINATED]" if is_done else String(prog["text"])
+		var cap_rew := String(ach.get("reward_text", ""))
+		rew_btn.pressed.connect(func():
+			AudioManager.play_sfx("ui_click")
+			show_toast("%s (%s) — %s" % [cap_name, cap_prog, cap_rew], Color("#fde047") if is_done else Color("#c084fc"))
+		)
+		sv.add_child(rew_btn)
 
 	if not shown_any:
+		ach_scroll.visible = false
 		var empty_l := UITheme.make_label("No Secret Runestones revealed yet! Complete 'Masters of the Fellowship' (all 6 Core Heroes) or 'Armory of the Elder Days' (all 14 Standard Weapons) to reveal the hidden Elvish Runestones.", 13, Color("#c084fc"))
 		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

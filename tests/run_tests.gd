@@ -23,12 +23,16 @@ func _process(_delta: float) -> bool:
 	if _ran:
 		return false
 	_ran = true
-	_run_all_tests()
+	_run_all_tests_and_quit()
+	return false
+
+
+func _run_all_tests_and_quit() -> void:
+	await _run_all_tests()
 	print("\n==========================================")
 	print("2D MORTA×HADES QA SUMMARY: %d PASSED, %d FAILED" % [_passed, _failed])
 	print("==========================================")
 	quit(0 if _failed == 0 else 1)
-	return true
 
 
 func _run_all_tests() -> void:
@@ -573,6 +577,52 @@ func _run_all_tests() -> void:
 		save_mgr.evaluate_achievements(String(mh3["id"]), String(mh3["embedded_weapon_id"]))
 	var comp_final: Dictionary = data_reg.get_completion_summary(save_mgr.current_save)
 	_assert(int(comp_final["percent"]) == 100 and int(comp_final["unlocked_count"]) == 18, "Completing all goals illuminates 18/18 Elvish Runestones (100% Completion!)")
+
+	# 17. REGRESSION TESTS: Modal Input Guard, Legolas Initial Arrow Speed, Achievement Panel Scrolling
+	hub_ui2.open_achievements_modal()
+	await process_frame
+	await process_frame
+	var ach_sc: ScrollContainer = hub_ui2.active_inner_scroll
+	_assert(ach_sc != null and ach_sc.name == "AchievementsScroll", "Shrine of Completion creates dedicated AchievementsScroll ScrollContainer")
+	var ach_vbar: VScrollBar = ach_sc.get_v_scroll_bar()
+	_assert(ach_vbar != null and ach_vbar.max_value > ach_vbar.page + 40.0, "Shrine of Completion AchievementsScroll actually overflows vertically for scrolling (max=%.0f > page=%.0f)" % [ach_vbar.max_value if ach_vbar else 0.0, ach_vbar.page if ach_vbar else 0.0])
+	var ach_btns: Array = UITheme.collect_focusable_buttons(ach_sc)
+	_assert(ach_btns.size() >= 18, "All 18 Runestones in Shrine of Completion are controller-focusable for auto-scrolling (%d found)" % ach_btns.size())
+	var wheel_ev := InputEventMouseButton.new()
+	wheel_ev.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel_ev.pressed = true
+	ach_sc.scroll_vertical = 0
+	hub_ui2._input(wheel_ev)
+	_assert(ach_sc.scroll_vertical > 0, "Mouse wheel scroll moves Shrine of Completion AchievementsScroll (scroll_vertical=%d)" % ach_sc.scroll_vertical)
+	hub_ui2.close_modal()
+	_assert(test_hero.post_modal_lock_timer > 0.15, "Closing modal engages post_modal_lock_timer on hero (%.2fs)" % test_hero.post_modal_lock_timer)
+
+	# Simulate held dash & cast inputs immediately after modal close -> must NOT trigger dash or cast!
+	test_hero.dash_cd = 0.0
+	test_hero.cast_cd = 0.0
+	test_hero.input_locked = false
+	Input.action_press("dash")
+	Input.action_press("cast")
+	test_hero._physics_process(0.016)
+	_assert(test_hero.dash_cd == 0.0 and test_hero.cast_cd == 0.0 and test_hero.velocity == Vector2.ZERO, "Held modal confirm/cancel inputs NEVER trigger Dash, Cast, or Movement right after panel closes")
+	Input.action_release("dash")
+	Input.action_release("cast")
+	for _gt in range(20):
+		test_hero._physics_process(0.016)
+	_assert(test_hero.post_modal_lock_timer == 0.0 and not test_hero._wait_action_release, "Hero input cleanly unlocks once post-modal grace ends and buttons are released")
+
+	# 17B: Legolas Level 0 initial arrow speed & fire-rate cadence
+	test_hero.apply_loadout("legolas", "bow", test_hero.create_default_mods())
+	test_hero.attack_cd = 0.0
+	if test_hero.proj_manager != null:
+		test_hero.proj_manager.projectiles.clear()
+	test_hero._perform_primary_attack()
+	var leg_cd: float = test_hero.attack_cd
+	var leg_proj_spd: float = 0.0
+	if test_hero.proj_manager != null and not test_hero.proj_manager.projectiles.is_empty():
+		leg_proj_spd = float(test_hero.proj_manager.projectiles[-1].get("speed", 0.0))
+	_assert(leg_cd >= 0.30 and leg_cd <= 0.36, "Legolas Level 0 Mirkwood Longbow starting cadence is moderated (cd=%.3fs)" % leg_cd)
+	_assert(leg_proj_spd >= 540.0 and leg_proj_spd <= 610.0, "Legolas Level 0 initial arrow projectile speed is moderated (%.0f px/s)" % leg_proj_spd)
 
 	save_mgr.delete_slot(3)
 	save_mgr.set_active_slot(1)

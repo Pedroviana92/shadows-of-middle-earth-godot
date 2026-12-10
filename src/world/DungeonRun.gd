@@ -86,6 +86,7 @@ var current_biome: Dictionary = {}
 var nearby_prompt: Dictionary = {}
 var _hazard_tick: float = 0.0
 var _time: float = 0.0
+var post_unpause_grace: float = 0.0
 
 
 func _ready() -> void:
@@ -184,9 +185,15 @@ func _on_hitstop_requested(duration: float, shake: float = 0.0, priority: bool =
 func _process(delta: float) -> void:
 	if run_over:
 		return
-	if Input.is_action_just_pressed("pause") or Input.is_action_just_pressed("inspect_build"):
-		set_run_paused(not is_paused)
-		return
+	if post_unpause_grace > 0.0:
+		post_unpause_grace = maxf(0.0, post_unpause_grace - delta)
+	if post_unpause_grace <= 0.0 and (Input.is_action_just_pressed("pause") or Input.is_action_just_pressed("inspect_build")):
+		if not is_paused:
+			set_run_paused(true)
+			return
+		elif UITheme.get_active_modal_root() == null:
+			set_run_paused(false)
+			return
 	if is_paused:
 		return
 
@@ -242,7 +249,7 @@ func _process(delta: float) -> void:
 	_update_power_effects(delta)
 	_update_nearby_prompt()
 
-	if Input.is_action_just_pressed("interact") and not nearby_prompt.is_empty():
+	if post_unpause_grace <= 0.0 and Input.is_action_just_pressed("interact") and not nearby_prompt.is_empty():
 		trigger_nearby_interaction()
 
 	# Clean dead entries & check wave / room clear
@@ -289,7 +296,13 @@ func set_run_paused(paused: bool) -> void:
 	if not paused:
 		hit_stop_timer = 0.0
 		_hitstop_frozen = false
+		post_unpause_grace = 0.26
 	if is_instance_valid(hero):
+		if paused:
+			hero.velocity = Vector2.ZERO
+			hero.is_charging = false
+		else:
+			hero.absorb_post_modal_input(0.24)
 		hero.input_locked = paused
 		hero.set_physics_process(not paused)
 	for e in active_enemies:

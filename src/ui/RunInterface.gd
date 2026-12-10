@@ -365,7 +365,7 @@ func _input(event: InputEvent) -> void:
 			return
 	if not modal_backdrop.visible:
 		return
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause") or (current_modal_kind == "pause" and event.is_action_pressed("inspect_build")):
 		_on_ui_cancel_requested()
 		get_viewport().set_input_as_handled()
 
@@ -1007,11 +1007,14 @@ func _on_toast(msg: String, accent: Color) -> void:
 
 
 func _clear_modal() -> void:
+	var was_open: bool = modal_backdrop.visible
 	for c in modal_holder.get_children():
 		c.queue_free()
 	modal_backdrop.visible = false
 	UITheme.clear_active_modal_root(modal_backdrop)
 	current_modal_kind = ""
+	if was_open and run_ref != null and is_instance_valid(run_ref.hero):
+		run_ref.hero.absorb_post_modal_input(0.24)
 
 
 func _make_modal_frame(modal_kind: String, title: String, subtitle: String, accent: Color, min_w: float = 840.0) -> VBoxContainer:
@@ -1456,7 +1459,7 @@ func _on_pause_toggled(paused: bool) -> void:
 		if current_modal_kind == "pause":
 			_clear_modal()
 		return
-	if current_modal_kind in ["boon", "hobbit", "shop", "summary"]:
+	if current_modal_kind in ["boon", "hobbit", "shop", "summary", "power_swap"]:
 		return
 	open_pause_build_modal()
 

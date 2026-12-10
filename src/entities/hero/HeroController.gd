@@ -80,6 +80,10 @@ var hurt_squash: float = 0.0
 var hurt_kb_vel: Vector2 = Vector2.ZERO
 var hurt_dir_x: float = 1.0
 var input_locked: bool = false
+var post_modal_lock_timer: float = 0.0
+var _post_modal_move_timer: float = 0.0
+var _wait_action_release: bool = false
+var _wait_release_elapsed: float = 0.0
 var is_hub_mode: bool = true
 var r_stick_hold_timer: float = 0.0
 var _prev_pad_r2: bool = false
@@ -88,6 +92,41 @@ var _prev_pad_sq: bool = false
 var _prev_pad_tri: bool = false
 var _prev_pad_cir: bool = false
 var _prev_pad_dash: bool = false
+
+
+func _sync_pad_prev_states() -> void:
+	_prev_pad_r2 = InputDeviceManager.get_trigger_right() > 0.35
+	_prev_pad_l2 = InputDeviceManager.get_trigger_left() > 0.35
+	_prev_pad_sq = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_X)
+	_prev_pad_tri = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_Y)
+	_prev_pad_cir = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_B)
+	_prev_pad_dash = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+
+
+func _is_any_modal_overlapping_action_held() -> bool:
+	if Input.is_action_pressed("dash") or Input.is_action_pressed("cast") or Input.is_action_pressed("attack") or Input.is_action_pressed("special") or Input.is_action_pressed("one_ring") or Input.is_action_pressed("ui_accept") or Input.is_action_pressed("ui_cancel") or Input.is_action_pressed("interact"):
+		return true
+	if InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_B) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_X) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_Y) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_RIGHT_SHOULDER):
+		return true
+	if InputDeviceManager.get_trigger_right() > 0.35 or InputDeviceManager.get_trigger_left() > 0.35:
+		return true
+	return false
+
+
+func absorb_post_modal_input(duration: float = 0.24) -> void:
+	# Prevents panel confirm/cancel/nav buttons (Cross/A/Space, Circle/B/Esc, Click) from firing Dash/Cast/Attack when a modal closes!
+	post_modal_lock_timer = maxf(post_modal_lock_timer, duration)
+	_post_modal_move_timer = maxf(_post_modal_move_timer, minf(duration, 0.14))
+	_wait_action_release = true
+	_wait_release_elapsed = 0.0
+	velocity = Vector2.ZERO
+	dash_timer = 0.0
+	is_charging = false
+	charge_time = 0.0
+	charge_ready = false
+	charge_pinged = false
+	_sync_pad_prev_states()
+	Input.flush_buffered_events()
 
 
 func _ready() -> void:
@@ -306,9 +345,20 @@ func _physics_process(delta: float) -> void:
 	if input_locked:
 		velocity = Vector2.ZERO
 		is_charging = false
+		_sync_pad_prev_states()
 		_update_visual_animation(delta)
 		queue_redraw()
 		return
+
+	if post_modal_lock_timer > 0.0:
+		post_modal_lock_timer = maxf(0.0, post_modal_lock_timer - delta)
+	if _post_modal_move_timer > 0.0:
+		_post_modal_move_timer = maxf(0.0, _post_modal_move_timer - delta)
+	if _wait_action_release:
+		_wait_release_elapsed += delta
+		if post_modal_lock_timer <= 0.0 and (not _is_any_modal_overlapping_action_held() or _wait_release_elapsed >= 0.60):
+			_wait_action_release = false
+	var actions_suppressed: bool = (post_modal_lock_timer > 0.0) or _wait_action_release
 
 	# Player Hitstun / Recovery Frames: recoil backward & briefly stagger before next move (dash-cancel allowed in final 0.06s!)
 	if hitstun_timer > 0.0:
@@ -316,11 +366,11 @@ func _physics_process(delta: float) -> void:
 		hurt_kb_vel = hurt_kb_vel.move_toward(Vector2.ZERO, 1450.0 * delta)
 		move_and_slide()
 		var dash_cancel_pad: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
-		if hitstun_timer <= 0.06 and dash_cd <= 0.0 and (Input.is_action_just_pressed("dash") or (dash_cancel_pad and not _prev_pad_dash)):
+		if not actions_suppressed and hitstun_timer <= 0.06 and dash_cd <= 0.0 and (Input.is_action_just_pressed("dash") or (dash_cancel_pad and not _prev_pad_dash)):
 			hitstun_timer = 0.0
 			hurt_kb_vel = Vector2.ZERO
 			_perform_dash(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
-		_prev_pad_dash = dash_cancel_pad
+		_sync_pad_prev_states()
 		_update_visual_animation(delta)
 		queue_redraw()
 		return
@@ -331,6 +381,8 @@ func _physics_process(delta: float) -> void:
 		var ls := InputDeviceManager.get_best_left_stick()
 		if ls.length() >= 0.22:
 			move_vec = ls.limit_length(1.0)
+	if _post_modal_move_timer > 0.0:
+		move_vec = Vector2.ZERO
 
 	# Aiming: Decoupled from visual prompt style!
 	# - Mouse+Keyboard ALWAYS aims toward the cursor independently of WASD movement (even if PS5/Xbox prompts are locked!).
@@ -364,12 +416,12 @@ func _physics_process(delta: float) -> void:
 	var cir_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_B)
 	var dash_pad_now: bool = InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
 
-	var attack_just: bool = Input.is_action_just_pressed("attack") or (r2_now and not _prev_pad_r2) or (sq_now and not _prev_pad_sq)
-	var attack_held: bool = Input.is_action_pressed("attack") or r2_now or sq_now
-	var special_just: bool = Input.is_action_just_pressed("special") or (tri_now and not _prev_pad_tri)
-	var cast_just: bool = Input.is_action_just_pressed("cast") or (cir_now and not _prev_pad_cir)
-	var dash_just: bool = Input.is_action_just_pressed("dash") or (dash_pad_now and not _prev_pad_dash)
-	var ring_just: bool = Input.is_action_just_pressed("one_ring") or (l2_now and not _prev_pad_l2)
+	var attack_just: bool = (not actions_suppressed) and (Input.is_action_just_pressed("attack") or (r2_now and not _prev_pad_r2) or (sq_now and not _prev_pad_sq))
+	var attack_held: bool = (not actions_suppressed) and (Input.is_action_pressed("attack") or r2_now or sq_now)
+	var special_just: bool = (not actions_suppressed) and (Input.is_action_just_pressed("special") or (tri_now and not _prev_pad_tri))
+	var cast_just: bool = (not actions_suppressed) and (Input.is_action_just_pressed("cast") or (cir_now and not _prev_pad_cir))
+	var dash_just: bool = (not actions_suppressed) and (Input.is_action_just_pressed("dash") or (dash_pad_now and not _prev_pad_dash))
+	var ring_just: bool = (not actions_suppressed) and (Input.is_action_just_pressed("one_ring") or (l2_now and not _prev_pad_l2))
 
 	_prev_pad_r2 = r2_now
 	_prev_pad_l2 = l2_now
@@ -377,6 +429,11 @@ func _physics_process(delta: float) -> void:
 	_prev_pad_tri = tri_now
 	_prev_pad_cir = cir_now
 	_prev_pad_dash = dash_pad_now
+
+	if actions_suppressed:
+		is_charging = false
+		charge_time = 0.0
+		charge_ready = false
 
 	# Actions
 	if dash_just and dash_cd <= 0.0:
@@ -786,7 +843,7 @@ func _perform_primary_attack() -> void:
 					"team": "player",
 					"pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
 					"angle": aim_angle + off,
-					"speed": 880.0 if (wid == "greatbow" or w_move == "bow_rail") else 740.0,
+					"speed": 860.0 if (wid == "greatbow" or w_move == "bow_rail") else (580.0 * clampf(lerpf(1.0, float(mods.get("attack_speed_mult", 1.0)), 0.5), 1.0, 1.35)),
 					"damage": dmg * per_arrow_mult,
 					"color": col,
 					"accent": Color("#fef08a"),

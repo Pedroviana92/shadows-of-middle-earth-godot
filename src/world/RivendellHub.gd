@@ -350,7 +350,7 @@ func _process(delta: float) -> void:
 			best_dist = d
 			nearest_station = st
 
-	if not nearest_station.is_empty() and not hero.input_locked and Input.is_action_just_pressed("interact"):
+	if not nearest_station.is_empty() and not hero.input_locked and hero.post_modal_lock_timer <= 0.0 and Input.is_action_just_pressed("interact"):
 		GameEvents.station_requested.emit(nearest_station["id"])
 
 	queue_redraw()

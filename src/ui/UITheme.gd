@@ -230,7 +230,10 @@ static func style_button(btn: Button, primary: bool = false, border_col: Color =
 static func focus_first_button(root_node: Node) -> Button:
 	var btn := _find_first_focusable_button(root_node)
 	if btn != null and btn.is_inside_tree():
-		btn.call_deferred("grab_focus")
+		var safe_focus := func() -> void:
+			if is_instance_valid(btn) and btn.is_inside_tree() and btn.is_visible_in_tree():
+				btn.grab_focus()
+		safe_focus.call_deferred()
 	return btn
 
 
