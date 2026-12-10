@@ -55,6 +55,7 @@ var hurt_dir_x: float = 1.0
 var poise_meter: float = 0.0
 var poise_threshold: float = 280.0
 var stagger_cd: float = 0.0
+var phase_invuln_timer: float = 0.0
 var spiral_angle: float = 0.0
 var split_count: int = 0
 var barrier_triggers: int = 0
@@ -165,6 +166,8 @@ func _physics_process(delta: float) -> void:
 		hit_flash = maxf(0.0, hit_flash - delta * 5.2)
 	if stagger_cd > 0.0:
 		stagger_cd = maxf(0.0, stagger_cd - delta)
+	if phase_invuln_timer > 0.0:
+		phase_invuln_timer = maxf(0.0, phase_invuln_timer - delta)
 	if hitstun_timer > 0.0:
 		hitstun_timer = maxf(0.0, hitstun_timer - delta)
 		velocity = velocity.move_toward(Vector2.ZERO, 950.0 * delta)
@@ -218,13 +221,15 @@ func _physics_process(delta: float) -> void:
 				if global_position.distance_to(cand.global_position) <= 152.0:
 					_hit_target(cand, dmg2)
 
-	# Phase escalations
+	# Phase escalations (earlier & more intense across Acts II-IV!)
 	var hp_ratio := hp / maxf(1.0, max_hp)
 	if not is_clone:
-		if hp_ratio < 0.65 and phase == 1:
+		var p2_thresh: float = 0.72 if boss_id in ["nazgul", "sauron"] else 0.68
+		var p3_thresh: float = 0.42 if boss_id in ["nazgul", "sauron"] else 0.36
+		if hp_ratio < p2_thresh and phase == 1:
 			phase = 2
 			_on_phase_change(2)
-		elif hp_ratio < 0.34 and phase == 2:
+		elif hp_ratio < p3_thresh and phase == 2:
 			phase = 3
 			_on_phase_change(3)
 
@@ -232,11 +237,11 @@ func _physics_process(delta: float) -> void:
 		if boss_id == "boromir":
 			summon_cd -= delta
 			if summon_cd <= 0.0:
-				summon_cd = 10.5 if phase == 1 else 8.2
+				summon_cd = 7.4 if phase == 1 else 5.8
 				minions_requested.emit(["orc", "orc", "uruk_hai"] if phase >= 2 else ["orc", "orc"], true)
 		elif boss_id == "sauron" and phase >= 2 and ring_cooldown <= 0.0 and invisible_timer <= 0.0:
 			invisible_timer = 3.2
-			ring_cooldown = 12.0
+			ring_cooldown = 9.5
 			GameEvents.toast_requested.emit(" SAURON SLIPS ON THE ONE RING — WATCH THE SHIMMER!", Color("#ff491c"))
 			if vfx_layer != null:
 				vfx_layer.spawn_ring(global_position, 145.0, Color("#fbbf24"), 5.0, 0.45)
@@ -296,6 +301,7 @@ func _on_phase_change(new_phase: int) -> void:
 
 	if boss_id == "nazgul" and split_count < 2:
 		split_count += 1
+		phase_invuln_timer = 0.85
 		var offset := Vector2(180.0 if split_count == 1 else -180.0, randf_range(-110.0, 110.0))
 		var clone_pos := (global_position + offset).clamp(-arena_half + Vector2(100.0, 100.0), arena_half - Vector2(100.0, 100.0))
 		clone_requested.emit(self, clone_pos, hp)
@@ -308,6 +314,7 @@ func _on_phase_change(new_phase: int) -> void:
 	elif boss_id == "boromir":
 		GameEvents.toast_requested.emit("[+] BOROMIR ENRAGES! Keep him away from Frodo & Sam!", Color("#fbbf24"))
 	elif boss_id == "sauron":
+		phase_invuln_timer = 1.0
 		GameEvents.toast_requested.emit("* SAURON PHASE %d — THE EYE OF MORDOR BLAZES!" % new_phase, Color("#ff491c"))
 
 
@@ -372,11 +379,15 @@ func _execute_boss_attack(target: Node2D) -> void:
 	if not is_instance_valid(target):
 		return
 	aim_dir = (target.global_position - global_position).normalized()
-	var dmg: float = 22.0 + float(phase) * 4.0
+	var dmg: float = 19.0 + float(phase) * 3.5
 	if boss_id == "sauron":
-		dmg += 8.0
+		dmg += 10.0
 	elif boss_id == "saruman":
-		dmg += 5.0
+		dmg += 6.0
+	elif boss_id == "nazgul":
+		dmg += 3.0
+	if is_clone:
+		dmg *= 0.55
 	attack_vis_timer = 0.36
 
 	match current_attack:
@@ -517,7 +528,7 @@ func receive_combat_hit(payload: Dictionary) -> void:
 	var crit_mult: float = float(payload.get("crit_mult", 1.68))
 
 	aggro_hero_timer = 6.0 # Player hitting Boromir peels him from Frodo & Sam!
-	if shield_immune:
+	if shield_immune or (phase_invuln_timer > 0.0 and source != "qa"):
 		hit_shake_timer = 0.08
 		if vfx_layer != null:
 			vfx_layer.spawn_damage_number(global_position + Vector2(0.0, -boss_radius - 16.0), 0, false, Color("#94a3b8"))
@@ -526,8 +537,10 @@ func receive_combat_hit(payload: Dictionary) -> void:
 	var boss_mult := 1.0
 	if is_instance_valid(hero_ref) and hero_ref.get("mods") is Dictionary:
 		boss_mult = float(hero_ref.mods.get("boss_dmg_mult", 1.0))
+	# Bosses resist Summon/Cast Power burst by 52% so epic boss fights stay tense and interactive!
+	var summon_resist: float = 0.48 if source in ["troll_ally", "great_eagles", "oathbreakers", "rohirrim", "cast_power", "horn_of_helm"] else 1.0
 
-	var final_dmg := maxf(1.0, raw_dmg * boss_mult * (crit_mult if is_crit and source != "burn" else 1.0))
+	var final_dmg := maxf(1.0, raw_dmg * boss_mult * summon_resist * (crit_mult if is_crit and source != "burn" else 1.0))
 	if invisible_timer > 0.0:
 		invisible_timer = 0.0 # Striking Sauron breaks his Ring stealth!
 	hp -= final_dmg

@@ -47,12 +47,12 @@ func setup_hobbit(id: String, start_pos: Vector2) -> void:
 	global_position = start_pos
 	if id == "frodo":
 		display_name = "Frodo"
-		max_hp = 200.0
+		max_hp = 165.0
 		cloak_color = Color("#2f6f5e")
 		accent_color = Color("#7dd3fc") # Sting's blue gleam
 	else:
 		display_name = "Sam"
-		max_hp = 235.0
+		max_hp = 190.0
 		cloak_color = Color("#6b5a3e")
 		accent_color = Color("#fbbf24") # Cast-Iron Pan gleam
 	hp = max_hp

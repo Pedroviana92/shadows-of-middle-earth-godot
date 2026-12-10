@@ -236,7 +236,7 @@ func _run_all_tests() -> void:
 	# Test Explosive Barrel & Randomized Curious Discovery Caches
 	_assert(run.barrels.size() >= 2, "LPC oak oil barrels spawned")
 	run._detonate_barrel(run.barrels[0]["pos"], String(run.barrels[0]["type"]))
-	_assert(run.caches.size() >= 3, "Chamber spawns 3-4 randomized curious discovery caches (%d)" % run.caches.size())
+	_assert(run.caches.size() >= 2, "Chamber spawns randomized curious discovery caches (%d)" % run.caches.size())
 	var cache_types: Dictionary = {}
 	for c_item in run.caches:
 		cache_types[String(c_item.get("type", ""))] = true

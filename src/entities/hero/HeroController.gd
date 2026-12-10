@@ -510,7 +510,7 @@ func take_damage(raw_amount: float, attacker_pos: Vector2 = Vector2.ZERO, _attac
 	if invuln_timer > 0.0 or ring_active:
 		return
 
-	var dr := clampf(float(hero_data["armor"]) + float(mods.get("damage_reduction", 0.0)), 0.0, 0.65)
+	var dr := clampf(float(hero_data["armor"]) + float(mods.get("damage_reduction", 0.0)), 0.0, 0.52)
 	var dmg := maxf(1.0, raw_amount * (1.0 - dr) * float(mods.get("incoming_dmg_mult", 1.0)))
 	invuln_timer = 0.46
 	flash_timer = 0.22
@@ -634,7 +634,7 @@ func _perform_primary_attack() -> void:
 					"life": 1.05,
 					"hitstun": 0.26 if wid == "greatbow" else 0.14,
 					"hitstop": 0.046 if wid == "greatbow" else 0.022,
-					"knockback": 265.0 if wid == "greatbow" else 135.0,
+					"knockback": 215.0 if wid == "greatbow" else 95.0,
 					"poise_dmg": 52.0 if wid == "greatbow" else 20.0,
 					"shake": 5.0 if wid == "greatbow" else 2.2,
 					"chill": float(mods.get("chill_duration", 0.0)),
@@ -711,7 +711,7 @@ func _perform_primary_attack() -> void:
 		var spread := TAU * 0.96 if w_move == "sword_whirlwind" else (2.25 if combo_step == 2 else 1.85)
 		if vfx_layer != null:
 			vfx_layer.spawn_grand_slash(global_position, aim_angle, rng, spread, col, Color.WHITE, 0.22, 1.0 if combo_step % 2 == 0 else -1.0)
-		_hit_enemies_arc(global_position, aim_angle, rng + 18.0, spread, dmg, col, "attack")
+		_hit_enemies_arc(global_position, aim_angle, rng + 30.0, spread, dmg, col, "attack")
 		# Extra Arrows/Waves upgrade also unleashes crescent waves on melee combo finishers!
 		var extra_w := maxi(int(mods.get("bonus_projectiles", 0)), int(mods.get("extra_proj", 0)))
 		if (wid == "scimitar" or w_move == "sword_waves" or (extra_w > 0 and combo_step == 2)) and proj_manager != null:

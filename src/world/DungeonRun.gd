@@ -475,11 +475,12 @@ func _build_chamber_geometry(kind: String) -> void:
 			]
 			pillars = [{"pos": Vector2(-560.0, -320.0), "r": 32.0}, {"pos": Vector2(560.0, -320.0), "r": 32.0}, {"pos": Vector2(-560.0, 320.0), "r": 32.0}, {"pos": Vector2(560.0, 320.0), "r": 32.0}]
 
-		# Biome hazards
+		# Biome hazards (gentler in Act I Chamber 1 so new players learn layouts before hazard bursts)
 		var haz_type := "spike_grate" if act_index == 0 else ("frost_mist" if act_index == 1 else ("lava_pool" if act_index == 2 else "morgul_curse"))
+		var haz_dps: float = 9.0 if (act_index == 0 and chamber_in_act == 1) else (14.0 + float(act_index) * 4.5)
 		hazards = [
-			{"pos": Vector2(-320.0, -20.0), "r": 76.0, "type": haz_type, "dps": 14.0 + float(act_index) * 4.0},
-			{"pos": Vector2(320.0, 20.0), "r": 76.0, "type": haz_type, "dps": 14.0 + float(act_index) * 4.0},
+			{"pos": Vector2(-320.0, -20.0), "r": 76.0, "type": haz_type, "dps": haz_dps},
+			{"pos": Vector2(320.0, 20.0), "r": 76.0, "type": haz_type, "dps": haz_dps},
 		]
 		# Destructible Explosive Barrels / Magma Crystals
 		var b_type := "oil_barrel" if act_index <= 1 else ("powder_keg" if act_index == 2 else "magma_crystal")
@@ -579,7 +580,7 @@ func _generate_curious_caches(kind: String) -> Array[Dictionary]:
 		{"type": "lembas_cache", "label": "Search Hidden Shire Travel Bundle"},
 	]
 	pool.shuffle()
-	var want_count := 1 if kind == "boss" else (3 + (randi() % 2))
+	var want_count := 1 if kind == "boss" else 2
 	var chosen: Array[Dictionary] = []
 	if kind == "boss":
 		chosen.append({"type": "lembas_cache", "label": "Search Hidden Shire Travel Bundle"})
@@ -798,17 +799,27 @@ func _spawn_next_wave() -> void:
 		return
 	var wave_ids: Array = pending_waves[current_wave_idx]
 	current_wave_idx += 1
-	var act_scale := 1.0 + float(act_index) * 0.14
+	# Escalating Act difficulty curve: gentler Act I Ch.1 onboarding, steeper Acts II-IV challenge!
+	var hp_scales: Array[float] = [1.0, 1.28, 1.62, 2.05]
+	var dmg_scales: Array[float] = [0.95, 1.08, 1.22, 1.38]
+	var act_scale: float = hp_scales[clampi(act_index, 0, hp_scales.size() - 1)]
+	var dmg_scale: float = dmg_scales[clampi(act_index, 0, dmg_scales.size() - 1)]
+	if act_index == 0 and chamber_in_act == 1:
+		act_scale = 0.84
+		dmg_scale = 0.78
+	# Early-run mercy Mithril: reward surviving Wave 1 of Act I chambers so novices always progress!
+	if act_index == 0 and current_wave_idx == 2:
+		mithril_earned += 2
 	for eid in wave_ids:
-		_spawn_enemy(String(eid), _pick_safe_spawn_pos(), act_scale, false)
+		_spawn_enemy(String(eid), _pick_safe_spawn_pos(), act_scale, false, dmg_scale)
 	if current_wave_idx > 1:
 		GameEvents.toast_requested.emit("[+] Wave %d / %d incoming!" % [current_wave_idx, total_waves], current_biome.get("brazier", Color("#fbbf24")))
 
 
-func _spawn_enemy(eid: String, pos: Vector2, act_scale: float, hunt_allies: bool) -> Node2D:
+func _spawn_enemy(eid: String, pos: Vector2, act_scale: float, hunt_allies: bool, dmg_scale: float = -1.0) -> Node2D:
 	var def: Dictionary = RunCatalog.ENEMY_TYPES.get(eid, RunCatalog.ENEMY_TYPES["orc"])
 	var unit := EnemyScript.new()
-	unit.setup_from_def(def, act_scale, false)
+	unit.setup_from_def(def, act_scale, false, dmg_scale)
 	unit.global_position = pos
 	unit.hero_ref = hero
 	unit.allies_ref = active_allies
@@ -1054,8 +1065,8 @@ func _on_ring_toggled(active: bool) -> void:
 func _on_combat_room_cleared() -> void:
 	room_cleared = true
 	total_chambers_cleared += 1
-	var room_mithril := 4 + act_index * 2
-	var room_gold := 14 + act_index * 6
+	var room_mithril := 2 + act_index
+	var room_gold := 8 + act_index * 4
 	mithril_earned += room_mithril
 	gold += room_gold
 	AudioManager.play_sfx("victory", 0.06, -5.0)
@@ -1271,43 +1282,43 @@ func trigger_nearby_interaction() -> void:
 			else:
 				cn.modulate = Color(0.42, 0.45, 0.50, 0.65)
 		if ctype == "gold_chest":
-			var amt := 28 + act_index * 12
+			var amt := 18 + act_index * 7
 			gold += amt
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
 			GameEvents.item_acquired.emit({"badge": "TREASURE FOUND", "name": "Iron-Bound Strongbox", "effect": "+%d Gold Coins" % amt, "icon": "[G]", "color": Color("#fbbf24"), "duration": 1.85})
 		elif ctype == "supply_crates":
-			var g_amt := 18 + act_index * 8
-			var h_amt := 22
+			var g_amt := 12 + act_index * 5
+			var h_amt := 20
 			gold += g_amt
 			hero.hp = minf(hero.max_hp, hero.hp + float(h_amt))
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
 			GameEvents.item_acquired.emit({"badge": "SUPPLIES FOUND", "name": "Abandoned Supply Crates", "effect": "+%dg Gold  •  +%d HP Restored" % [g_amt, h_amt], "icon": "[+]", "color": Color("#86efac"), "duration": 1.85})
 		elif ctype == "forgotten_urn":
-			var sh_amt := 30 + act_index * 8
-			var g_amt := 14 + act_index * 6
+			var sh_amt := 24 + act_index * 6
+			var g_amt := 9 + act_index * 4
 			hero.shield += float(sh_amt)
 			gold += g_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
 			GameEvents.item_acquired.emit({"badge": "RELIC AWAKENED", "name": "Ancient Carved Relic", "effect": "+%d Shield  •  +%dg Gold" % [sh_amt, g_amt], "icon": "[#]", "color": Color("#7dd3fc"), "duration": 1.85})
 		elif ctype == "runestone":
-			var m_amt := 5 + act_index * 2
+			var m_amt := 3 + act_index
 			mithril_earned += m_amt
-			hero.max_hp += 10.0
-			hero.hp = minf(hero.max_hp, hero.hp + 15.0)
+			hero.max_hp += 8.0
+			hero.hp = minf(hero.max_hp, hero.hp + 12.0)
 			AudioManager.play_sfx("boon", 0.05, -5.0)
-			GameEvents.item_acquired.emit({"badge": "ELVEN BLESSING", "name": "Weathered Elven Runestone", "effect": "+10 Max HP  •  +%d Mithril" % m_amt, "icon": "*", "color": Color("#c084fc"), "duration": 1.85})
+			GameEvents.item_acquired.emit({"badge": "ELVEN BLESSING", "name": "Weathered Elven Runestone", "effect": "+8 Max HP  •  +%d Mithril" % m_amt, "icon": "*", "color": Color("#c084fc"), "duration": 1.85})
 		elif ctype == "lembas_cache":
-			var heal_amt := 38
-			var g_amt := 12 + act_index * 5
+			var heal_amt := 32
+			var g_amt := 8 + act_index * 4
 			var before_hp: float = float(hero.hp)
 			hero.hp = minf(hero.max_hp, hero.hp + float(heal_amt))
 			gold += g_amt
 			if hero.hp - before_hp < 10.0:
-				hero.shield += 18.0
+				hero.shield += 15.0
 			AudioManager.play_sfx("heal", 0.05, -5.0)
-			GameEvents.item_acquired.emit({"badge": "SHIRE PROVISION", "name": "Hidden Lembas Bundle", "effect": "+%d HP  •  +%dg Gold%s" % [heal_amt, g_amt, "  •  +18 Shield" if (hero.hp - before_hp < 10.0) else ""], "icon": "[+]", "color": Color("#4ade80"), "duration": 1.85})
+			GameEvents.item_acquired.emit({"badge": "SHIRE PROVISION", "name": "Hidden Lembas Bundle", "effect": "+%d HP  •  +%dg Gold%s" % [heal_amt, g_amt, "  •  +15 Shield" if (hero.hp - before_hp < 10.0) else ""], "icon": "[+]", "color": Color("#4ade80"), "duration": 1.85})
 		elif ctype == "mithril_cache":
-			var m_amt := 7 + act_index * 2
+			var m_amt := 4 + act_index
 			mithril_earned += m_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
 			GameEvents.item_acquired.emit({"badge": "RARE ORE MINED", "name": "Glinting Mithril Vein", "effect": "+%d Mithril Shards" % m_amt, "icon": "[M]", "color": Color("#7dd3fc"), "duration": 1.85})
@@ -1386,7 +1397,7 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 			hero.mods["crit_chance"] = float(hero.mods["crit_chance"]) + 0.15
 			hero.mods["attack_speed_mult"] = float(hero.mods["attack_speed_mult"]) + 0.20
 		"elven_cloak":
-			hero.mods["damage_reduction"] = minf(0.62, float(hero.mods["damage_reduction"]) + 0.12)
+			hero.mods["damage_reduction"] = minf(0.48, float(hero.mods["damage_reduction"]) + 0.10)
 			hero.shield += 25
 		"lembas_feast":
 			hero.max_hp += 25
@@ -1395,16 +1406,16 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 			hero.death_defiances += 1
 			hero.hp = mini(hero.max_hp, hero.hp + 30)
 		"shire_salt":
-			hero.mods["attack_dmg_mult"] = float(hero.mods["attack_dmg_mult"]) + 0.20
-			hero.mods["special_dmg_mult"] = float(hero.mods["special_dmg_mult"]) + 0.20
-			gold += 25
+			hero.mods["attack_dmg_mult"] = float(hero.mods["attack_dmg_mult"]) + 0.18
+			hero.mods["special_dmg_mult"] = float(hero.mods["special_dmg_mult"]) + 0.18
+			gold += 20
 		"mithril_shirt":
-			hero.mods["room_shield"] = int(hero.mods["room_shield"]) + 30
-			hero.shield += 45
-			hero.mods["damage_reduction"] = minf(0.62, float(hero.mods["damage_reduction"]) + 0.10)
+			hero.mods["room_shield"] = int(hero.mods["room_shield"]) + 24
+			hero.shield += 35
+			hero.mods["damage_reduction"] = minf(0.48, float(hero.mods["damage_reduction"]) + 0.09)
 		"erebor_purse":
-			gold += 65
-			mithril_earned += 16
+			gold += 45
+			mithril_earned += 9
 		"old_toby":
 			hero.hp = mini(hero.max_hp, hero.hp + 40)
 			hero.mods["move_speed_mult"] = float(hero.mods["move_speed_mult"]) + 0.18
@@ -1431,7 +1442,7 @@ func buy_shop_item(item: Dictionary) -> bool:
 			hero.mods["move_speed_mult"] = float(hero.mods["move_speed_mult"]) + 0.10
 			hero.shield += 25
 		"shop_mithril":
-			mithril_earned += 18
+			mithril_earned += 10
 		"shop_miruvor":
 			hero.max_hp += 20
 			hero.hp += 20
@@ -1566,7 +1577,7 @@ func _execute_cast_power(power: Dictionary, origin: Vector2, aim_ang: float) -> 
 		"great_eagles":
 			# Summons 3 Great Eagles of Manwë swooping across enemies for 4.5s + Shield!
 			AudioManager.play_sfx("victory", 0.08, -5.0)
-			hero.shield += 16.0 * rank_mult
+			hero.shield += 14.0 * rank_mult
 			var birds: Array[Dictionary] = []
 			for i in range(3):
 				var ang: float = aim_ang + (float(i) - 1.0) * 0.65
@@ -1619,7 +1630,7 @@ func _execute_cast_power(power: Dictionary, origin: Vector2, aim_ang: float) -> 
 		"ent_roots":
 			# Fangorn roots & boulders erupt beneath enemies, rooting for 2.6s & healing Hero!
 			AudioManager.play_sfx("slam", 0.04, -3.0)
-			hero.hp = minf(hero.max_hp, hero.hp + 14.0 * rank_mult)
+			hero.hp = minf(hero.max_hp, hero.hp + 12.0 * rank_mult)
 			var roots: Array[Vector2] = []
 			for t in get_combat_targets():
 				if is_instance_valid(t) and t.global_position.distance_to(origin) <= 420.0 and roots.size() < 8:
@@ -1673,13 +1684,14 @@ func _execute_cast_power(power: Dictionary, origin: Vector2, aim_ang: float) -> 
 			active_power_effects.append({
 				"id": "oathbreakers", "life": 5.0 + float(rank - 1) * 0.7, "max_life": 5.0 + float(rank - 1) * 0.7,
 				"dmg": dmg, "color": col, "ghosts": ghosts, "nodes": g_nodes,
+				"healed_total": 0.0, "heal_cap": 18.0 * rank_mult,
 			})
 
 		"phial_starlight":
 			# Vaporizes ALL enemy projectiles + 330px starlight nova + Heal & Shield!
 			AudioManager.play_sfx("victory", 0.04, -2.0)
-			hero.hp = minf(hero.max_hp, hero.hp + 20.0 * rank_mult)
-			hero.shield += 30.0 * rank_mult
+			hero.hp = minf(hero.max_hp, hero.hp + 14.0 * rank_mult)
+			hero.shield += 22.0 * rank_mult
 			if projectile_mgr != null:
 				for pi in range(projectile_mgr.projectiles.size() - 1, -1, -1):
 					if String(projectile_mgr.projectiles[pi].get("team", "")) == "enemy":
@@ -1825,7 +1837,12 @@ func _update_power_effects(delta: float) -> void:
 						g["cd"] = 0.62
 						want_a = "slash_" + d_str
 						tgt.take_hit(float(fx["dmg"]), false, fx["color"], "oathbreakers", 0.0)
-						hero.hp = minf(hero.max_hp, hero.hp + 4.0)
+						var h_cap: float = float(fx.get("heal_cap", 18.0))
+						var h_done: float = float(fx.get("healed_total", 0.0))
+						if h_done < h_cap:
+							var h_step: float = minf(1.5, h_cap - h_done)
+							hero.hp = minf(hero.max_hp, hero.hp + h_step)
+							fx["healed_total"] = h_done + h_step
 						if vfx_layer != null:
 							vfx_layer.spawn_slash_arc(gpos, to_e.angle(), 60.0, 1.6, Color("#5eead4"))
 				g["pos"] = gpos

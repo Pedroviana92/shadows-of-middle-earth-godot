@@ -87,6 +87,7 @@ var telegraph_radius: float = 68.0
 var kb_vel: Vector2 = Vector2.ZERO
 var hit_flash: float = 0.0
 var hitstun_timer: float = 0.0
+var interrupt_immune_timer: float = 0.0
 var hit_shake_timer: float = 0.0
 var hurt_squash: float = 0.0
 var hurt_dir_x: float = 1.0
@@ -100,7 +101,7 @@ var burn_tick_accum: float = 0.0
 var spiral_angle: float = 0.0
 
 
-func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false) -> void:
+func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false, dmg_scale: float = -1.0) -> void:
 	is_miniboss = mini
 	enemy_id = String(def.get("id", "orc"))
 	visual_kind = String(def.get("visual", enemy_id))
@@ -111,7 +112,8 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 	max_armor = float(def.get("armor", 0)) * act_scale
 	armor = max_armor
 	move_speed = float(def.get("speed", 160.0))
-	base_damage = float(def.get("damage", 18)) * (0.92 + act_scale * 0.08)
+	var eff_dmg_scale: float = dmg_scale if dmg_scale > 0.0 else (0.92 + act_scale * 0.08)
+	base_damage = float(def.get("damage", 18)) * eff_dmg_scale
 	unit_radius = float(def.get("radius", 20.0))
 	attack_range = float(def.get("range", 160.0))
 	pref_dist = float(def.get("pref_dist", 0.0))
@@ -119,7 +121,8 @@ func setup_from_def(def: Dictionary, act_scale: float = 1.0, mini: bool = false)
 	attack_cd_base = float(def.get("cd", 1.15))
 	proj_speed = float(def.get("proj_speed", 420.0))
 	attacks = (def.get("attacks", ["melee"]) as Array).duplicate()
-	gold_drop = int(def.get("gold", 4))
+	var raw_gold: int = int(def.get("gold", 4))
+	gold_drop = raw_gold if mini else maxi(2, int(round(float(raw_gold) * 0.55)))
 	mithril_drop = int(def.get("mithril", 0))
 	body_color = def.get("color", Color("#4e5d3e"))
 	accent_color = def.get("accent", Color("#8a3a2b"))
@@ -180,6 +183,8 @@ func _physics_process(delta: float) -> void:
 
 	if hit_flash > 0.0:
 		hit_flash = maxf(0.0, hit_flash - delta * 5.2)
+	if interrupt_immune_timer > 0.0:
+		interrupt_immune_timer = maxf(0.0, interrupt_immune_timer - delta)
 	if aggro_hero_timer > 0.0:
 		aggro_hero_timer -= delta
 	if chill_timer > 0.0:
@@ -458,12 +463,17 @@ func receive_combat_hit(payload: Dictionary) -> void:
 				vfx_layer.spawn_shockwave(global_position, unit_radius * 3.0, Color("#fde047"), 0.38, 6.0)
 				vfx_layer.spawn_text(global_position + Vector2(0.0, -unit_radius - 34.0), "ARMOR BREAK!", Color("#fde047"), 15, true)
 		elif armor <= 0.0:
-			# Unarmored enemies genuinely STAGGER and get interrupted out of attack windups!
+			# Unarmored enemies genuinely STAGGER and get interrupted out of attack windups (with brief anti-stunlock poise window)!
 			var stun_scale: float = 0.55 if is_miniboss else (0.78 if unit_radius >= 32.0 else 1.0)
-			hitstun_timer = maxf(hitstun_timer, req_hitstun * stun_scale)
-			if state == "windup" and (not is_miniboss or req_hitstun >= 0.28):
-				state = "chase"
-				attack_cd = maxf(attack_cd, 0.38)
+			var can_interrupt: bool = (interrupt_immune_timer <= 0.0) or (source in ["charged", "special"])
+			if can_interrupt:
+				hitstun_timer = maxf(hitstun_timer, req_hitstun * stun_scale)
+				if state == "windup" and (not is_miniboss or req_hitstun >= 0.28):
+					state = "chase"
+					attack_cd = maxf(attack_cd, 0.38)
+					interrupt_immune_timer = 0.72
+			else:
+				hitstun_timer = maxf(hitstun_timer, req_hitstun * stun_scale * 0.35)
 			apply_knockback(dir_v * req_kb)
 		else:
 			# Armored poise resists full stagger, but still recoils slightly & shudders!

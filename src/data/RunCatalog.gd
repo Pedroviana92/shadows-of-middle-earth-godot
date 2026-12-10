@@ -32,11 +32,11 @@ const ENEMY_TYPES: Dictionary = {
 # 5 ELITE MINI-BOSSES
 # ==============================================================================
 const MINIBOSS_TYPES: Dictionary = {
-	"miniboss_cave_troll": {"id": "miniboss_cave_troll", "visual": "olog_hai", "name": "Cave Troll of Moria", "subtitle": "Mini-Boss • Chained Behemoth of Khazad-dûm", "acts": [0], "hp": 620, "armor": 180, "speed": 136.0, "damage": 29, "radius": 38.0, "attacks": ["shockwave_ring", "volcanic_cascade", "charge", "cleave_aoe"], "range": 270.0, "windup": 0.50, "cd": 1.25, "proj_speed": 380.0, "color": Color("#5a6359"), "accent": Color("#f59e0b"), "gold": 24, "mithril": 8},
-	"miniboss_warg_alpha": {"id": "miniboss_warg_alpha", "visual": "warg", "name": "Sharku's Warg Chieftain", "subtitle": "Mini-Boss • Alpha of the Fell Pack", "acts": [0, 1], "hp": 540, "armor": 130, "speed": 242.0, "damage": 26, "radius": 31.0, "attacks": ["charge", "leap_aoe", "nova_burst", "lunge"], "range": 295.0, "windup": 0.36, "cd": 1.08, "proj_speed": 410.0, "color": Color("#2b2626"), "accent": Color("#ef4444"), "gold": 28, "mithril": 10},
-	"miniboss_barrow_lord": {"id": "miniboss_barrow_lord", "visual": "barrow_wight", "name": "Barrow-Lord of Angmar", "subtitle": "Mini-Boss • Crowned Wraith of the Downs", "acts": [1], "hp": 690, "armor": 195, "speed": 160.0, "damage": 28, "radius": 30.0, "attacks": ["blink_slash", "ground_aoe", "homing_wisp", "nova_burst"], "pref_dist": 230.0, "range": 440.0, "windup": 0.42, "cd": 1.18, "proj_speed": 370.0, "color": Color("#1a363d"), "accent": Color("#2dd4bf"), "gold": 34, "mithril": 12},
-	"miniboss_uruk_captain": {"id": "miniboss_uruk_captain", "visual": "uruk_hai", "name": "Lurtz's Siege Captain", "subtitle": "Mini-Boss • Champion of the White Hand", "acts": [2], "hp": 860, "armor": 250, "speed": 184.0, "damage": 33, "radius": 32.0, "attacks": ["cleave_aoe", "charge", "ranged_fan", "leap_aoe"], "range": 300.0, "windup": 0.38, "cd": 1.05, "proj_speed": 500.0, "color": Color("#2b1e21"), "accent": Color("#f8fafc"), "gold": 42, "mithril": 15},
-	"miniboss_olog_warlord": {"id": "miniboss_olog_warlord", "visual": "olog_hai", "name": "Fell Olog-hai Warlord", "subtitle": "Mini-Boss • Iron Juggernaut of Barad-dûr", "acts": [3], "hp": 1140, "armor": 310, "speed": 140.0, "damage": 40, "radius": 41.0, "attacks": ["shockwave_ring", "volcanic_cascade", "charge", "ground_aoe"], "range": 290.0, "windup": 0.48, "cd": 1.18, "proj_speed": 410.0, "color": Color("#342c2f"), "accent": Color("#ff491c"), "gold": 55, "mithril": 20},
+	"miniboss_cave_troll": {"id": "miniboss_cave_troll", "visual": "olog_hai", "name": "Cave Troll of Moria", "subtitle": "Mini-Boss • Chained Behemoth of Khazad-dûm", "acts": [0], "hp": 540, "armor": 150, "speed": 135.0, "damage": 22, "radius": 38.0, "attacks": ["shockwave_ring", "volcanic_cascade", "charge", "cleave_aoe"], "range": 270.0, "windup": 0.52, "cd": 1.28, "proj_speed": 380.0, "color": Color("#5a6359"), "accent": Color("#f59e0b"), "gold": 16, "mithril": 5},
+	"miniboss_warg_alpha": {"id": "miniboss_warg_alpha", "visual": "warg", "name": "Sharku's Warg Chieftain", "subtitle": "Mini-Boss • Alpha of the Fell Pack", "acts": [0, 1], "hp": 490, "armor": 120, "speed": 236.0, "damage": 21, "radius": 31.0, "attacks": ["charge", "leap_aoe", "nova_burst", "lunge"], "range": 295.0, "windup": 0.38, "cd": 1.12, "proj_speed": 410.0, "color": Color("#2b2626"), "accent": Color("#ef4444"), "gold": 18, "mithril": 6},
+	"miniboss_barrow_lord": {"id": "miniboss_barrow_lord", "visual": "barrow_wight", "name": "Barrow-Lord of Angmar", "subtitle": "Mini-Boss • Crowned Wraith of the Downs", "acts": [1], "hp": 920, "armor": 260, "speed": 164.0, "damage": 31, "radius": 30.0, "attacks": ["blink_slash", "ground_aoe", "homing_wisp", "nova_burst"], "pref_dist": 230.0, "range": 440.0, "windup": 0.42, "cd": 1.14, "proj_speed": 380.0, "color": Color("#1a363d"), "accent": Color("#2dd4bf"), "gold": 22, "mithril": 8},
+	"miniboss_uruk_captain": {"id": "miniboss_uruk_captain", "visual": "uruk_hai", "name": "Lurtz's Siege Captain", "subtitle": "Mini-Boss • Champion of the White Hand", "acts": [2], "hp": 1350, "armor": 380, "speed": 188.0, "damage": 36, "radius": 32.0, "attacks": ["cleave_aoe", "charge", "ranged_fan", "leap_aoe"], "range": 300.0, "windup": 0.38, "cd": 1.02, "proj_speed": 510.0, "color": Color("#2b1e21"), "accent": Color("#f8fafc"), "gold": 28, "mithril": 10},
+	"miniboss_olog_warlord": {"id": "miniboss_olog_warlord", "visual": "olog_hai", "name": "Fell Olog-hai Warlord", "subtitle": "Mini-Boss • Iron Juggernaut of Barad-dûr", "acts": [3], "hp": 2150, "armor": 560, "speed": 146.0, "damage": 44, "radius": 41.0, "attacks": ["shockwave_ring", "volcanic_cascade", "charge", "ground_aoe"], "range": 290.0, "windup": 0.46, "cd": 1.12, "proj_speed": 420.0, "color": Color("#342c2f"), "accent": Color("#ff491c"), "gold": 36, "mithril": 13},
 }
 
 # ==============================================================================
@@ -47,14 +47,14 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"id": "boromir",
 		"name": "BOROMIR, CORRUPTED",
 		"subtitle": "Betrayal at Amon Hen • Protect Frodo & Sam!",
-		"max_hp": 1750,
+		"max_hp": 2400,
 		"radius": 30.0,
-		"speed": 192.0,
+		"speed": 198.0,
 		"color": Color("#242934"),
 		"accent": Color("#e0c068"),
 		"glow": Color("#fbbf24"),
-		"mithril": 18,
-		"gold": 45,
+		"mithril": 12,
+		"gold": 30,
 		"quote": "“It is a gift! Why not use this Ring?! Give it to me, Halfling!”",
 		"unlock_heroes": ["boromir"],
 		"unlock_weapons": ["shield_sword", "twin_daggers"],
@@ -63,14 +63,14 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"id": "nazgul",
 		"name": "THE NAZGÛL",
 		"subtitle": "Servants of the Nine • Amon Sûl",
-		"max_hp": 2350,
+		"max_hp": 3950,
 		"radius": 29.0,
-		"speed": 206.0,
+		"speed": 212.0,
 		"color": Color("#14131c"),
 		"accent": Color("#63d8c4"),
 		"glow": Color("#42f5d1"),
-		"mithril": 26,
-		"gold": 65,
+		"mithril": 18,
+		"gold": 45,
 		"quote": "“Give up the Halfling... the Nine have come to Weathertop!”",
 		"unlock_heroes": [],
 		"unlock_weapons": ["greatbow", "axe"],
@@ -79,14 +79,14 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"id": "saruman",
 		"name": "SARUMAN THE WHITE",
 		"subtitle": "Lord of Isengard • Tower of Orthanc",
-		"max_hp": 3150,
+		"max_hp": 6100,
 		"radius": 31.0,
-		"speed": 176.0,
+		"speed": 182.0,
 		"color": Color("#e6e8ed"),
 		"accent": Color("#ff8c38"),
 		"glow": Color("#ffae52"),
-		"mithril": 38,
-		"gold": 85,
+		"mithril": 25,
+		"gold": 60,
 		"quote": "“Against the power of Mordor and Isengard there can be no victory!”",
 		"unlock_heroes": ["gandalf"],
 		"unlock_weapons": ["scimitar", "fire_shortbow", "staff_sword", "spear"],
@@ -95,14 +95,14 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"id": "sauron",
 		"name": "SAURON, THE DARK LORD",
 		"subtitle": "Lord of the Rings • Barad-dûr, Mordor",
-		"max_hp": 4650,
+		"max_hp": 10200,
 		"radius": 40.0,
-		"speed": 170.0,
+		"speed": 178.0,
 		"color": Color("#19141a"),
 		"accent": Color("#ff491c"),
 		"glow": Color("#ff6a1a"),
-		"mithril": 68,
-		"gold": 120,
+		"mithril": 42,
+		"gold": 80,
 		"quote": "“I SEE YOU... There is no life in the void. Only death!”",
 		"unlock_heroes": ["galadriel", "isildur"],
 		"unlock_weapons": ["greatsword", "starlight", "hammer"],
@@ -209,9 +209,9 @@ const BIOMES: Array[Dictionary] = [
 # ==============================================================================
 const RARITIES: Array[Dictionary] = [
 	{"id": "common", "name": "Common", "scale": 1.0, "color": Color("#cbd5e1"), "weight": 55.0},
-	{"id": "rare", "name": "Rare", "scale": 1.28, "color": Color("#60a5fa"), "weight": 28.0},
-	{"id": "epic", "name": "Epic", "scale": 1.56, "color": Color("#c084fc"), "weight": 13.0},
-	{"id": "heroic", "name": "Heroic", "scale": 1.88, "color": Color("#fbbf24"), "weight": 4.0},
+	{"id": "rare", "name": "Rare", "scale": 1.18, "color": Color("#60a5fa"), "weight": 28.0},
+	{"id": "epic", "name": "Epic", "scale": 1.36, "color": Color("#c084fc"), "weight": 13.0},
+	{"id": "heroic", "name": "Heroic", "scale": 1.56, "color": Color("#fbbf24"), "weight": 4.0},
 ]
 
 const BOON_GIVERS: Array[Dictionary] = [
@@ -287,56 +287,56 @@ const CORE_BOONS: Array[Dictionary] = [
 const CAST_POWERS: Array[Dictionary] = [
 	{
 		"id": "troll_ally", "icon": "[T]", "name": "Mountain Troll Ally", "short_name": "Troll Ally",
-		"epithet": "SUMMON • 5.5s ALLIED STONE-TROLL", "cd": 14.0, "duration": 5.5, "base_dmg": 82.0,
+		"epithet": "SUMMON • 5.0s ALLIED STONE-TROLL", "cd": 19.0, "duration": 5.0, "base_dmg": 68.0,
 		"color": Color("#86efac"), "giver": "treebeard",
-		"summary": "Summons a friendly Mountain Troll for 5.5s to smash enemies with seismic hammer blows.",
-		"desc": "Calls an armored friendly Mountain Troll onto the battlefield for 5.5 seconds. It charges enemies and slams the floor for heavy AoE damage, shockwaves, and stun!"
+		"summary": "Summons a friendly Mountain Troll for 5.0s to smash enemies with seismic hammer blows.",
+		"desc": "Calls an armored friendly Mountain Troll onto the battlefield for 5.0 seconds. It charges enemies and slams the floor for heavy AoE damage, shockwaves, and stun!"
 	},
 	{
 		"id": "great_eagles", "icon": "[E]", "name": "Great Eagles of Manwë", "short_name": "Great Eagles",
-		"epithet": "SUMMON • SWOOP OF GWAIHIR", "cd": 11.5, "duration": 4.5, "base_dmg": 58.0,
+		"epithet": "SUMMON • SWOOP OF GWAIHIR", "cd": 17.0, "duration": 4.2, "base_dmg": 46.0,
 		"color": Color("#fde047"), "giver": "varda",
-		"summary": "Summons 3 Great Eagles (like Gandalf calls) that dive-bomb foes for 4.5s & shield you.",
-		"desc": "Three Great Eagles of the Misty Mountains swoop across the chamber for 4.5s, raking enemies with razor talons, knocking foes back, and granting +16 Shield!"
+		"summary": "Summons 3 Great Eagles (like Gandalf calls) that dive-bomb foes for 4.2s & shield you.",
+		"desc": "Three Great Eagles of the Misty Mountains swoop across the chamber for 4.2s, raking enemies with razor talons, knocking foes back, and granting +14 Shield!"
 	},
 	{
 		"id": "wizard_blast", "icon": "[*]", "name": "White Council Arcane Blast", "short_name": "Wizard Blast",
-		"epithet": "ARCANE • WRATH OF THE ISTARI", "cd": 12.0, "duration": 1.2, "base_dmg": 132.0,
+		"epithet": "ARCANE • WRATH OF THE ISTARI", "cd": 16.5, "duration": 1.2, "base_dmg": 110.0,
 		"color": Color("#7dd3fc"), "giver": "elrond",
 		"summary": "Spectral wizard allies unleash a massive converging arcane detonation burning all nearby foes.",
 		"desc": "Spectral forms of Gandalf & Radagast appear beside you and channel twin rays into a colossal 255px star-fire blast, shattering armor and igniting every foe caught inside!"
 	},
 	{
 		"id": "ent_roots", "icon": "[F]", "name": "Awakening of Fangorn", "short_name": "Ent Roots",
-		"epithet": "NATURE • MARCH OF THE ENTS", "cd": 13.0, "duration": 2.6, "base_dmg": 90.0,
+		"epithet": "NATURE • MARCH OF THE ENTS", "cd": 17.5, "duration": 2.4, "base_dmg": 78.0,
 		"color": Color("#4ade80"), "giver": "treebeard",
-		"summary": "Massive Fangorn roots erupt beneath enemies, rooting them for 2.6s & healing you +14 HP.",
-		"desc": "Ancient Entish roots burst from the stone beneath nearby foes, crushing them with Fangorn boulders, stunning them for 2.6 seconds, and restoring +14 HP!"
+		"summary": "Massive Fangorn roots erupt beneath enemies, rooting them for 2.4s & healing you +12 HP.",
+		"desc": "Ancient Entish roots burst from the stone beneath nearby foes, crushing them with Fangorn boulders, stunning them for 2.4 seconds, and restoring +12 HP!"
 	},
 	{
 		"id": "rohirrim_charge", "icon": "[R]", "name": "Charge of the Rohirrim", "short_name": "Rohirrim",
-		"epithet": "VANGUARD • EORLINGAS STAMPEDE", "cd": 12.0, "duration": 1.6, "base_dmg": 112.0,
+		"epithet": "VANGUARD • EORLINGAS STAMPEDE", "cd": 16.0, "duration": 1.6, "base_dmg": 94.0,
 		"color": Color("#fbbf24"), "giver": "orome",
 		"summary": "5 golden spectral Riders of Rohan thunder straight across the room trampling every enemy.",
 		"desc": "Sound the Horns of the Mark! A phalanx of 5 golden phantom Riders charges along your aim direction, trampling every foe in a wide lane with heavy knockback & flame!"
 	},
 	{
 		"id": "oathbreakers", "icon": "[G]", "name": "Oathbreakers of Dunharrow", "short_name": "Dead Army",
-		"epithet": "SUMMON • ARMY OF THE DEAD", "cd": 13.5, "duration": 5.0, "base_dmg": 46.0,
+		"epithet": "SUMMON • ARMY OF THE DEAD", "cd": 19.5, "duration": 4.5, "base_dmg": 34.0,
 		"color": Color("#5eead4"), "giver": "ulmo",
-		"summary": "Summons 4 spectral emerald warriors for 5s that hunt enemies and drain life back to you.",
-		"desc": "Four ghostly warriors of Dunharrow answer the King's call for 5 seconds, relentlessly pursuing enemies across the chamber and healing you +4 HP on every strike!"
+		"summary": "Summons 4 spectral warriors for 4.5s that hunt enemies and siphon up to +18 HP back to you.",
+		"desc": "Four ghostly warriors of Dunharrow answer the King's call for 4.5 seconds, pursuing enemies across the chamber and siphoning up to +18 HP back to you!"
 	},
 	{
 		"id": "phial_starlight", "icon": "[P]", "name": "Phial of Galadriel", "short_name": "Phial Light",
-		"epithet": "RELIC • LIGHT OF EÄRENDIL", "cd": 15.0, "duration": 1.0, "base_dmg": 96.0,
+		"epithet": "RELIC • LIGHT OF EÄRENDIL", "cd": 21.0, "duration": 1.0, "base_dmg": 84.0,
 		"color": Color("#bae6fd"), "giver": "varda",
-		"summary": "Massive 320px starlight nova erasing ALL enemy projectiles, chilling foes & restoring +20 HP/+30 Shield.",
-		"desc": "Hold aloft the Star-Glass of Lórien! Vaporizes every enemy projectile in the room, chills and sears shadow foes across 320px, and grants +20 HP & +30 Shield!"
+		"summary": "320px starlight nova erasing ALL enemy projectiles, chilling foes & restoring +14 HP/+22 Shield.",
+		"desc": "Hold aloft the Star-Glass of Lórien! Vaporizes every enemy projectile in the room, chills and sears shadow foes across 320px, and grants +14 HP & +22 Shield!"
 	},
 	{
 		"id": "horn_of_helm", "icon": "[H]", "name": "Horn of Helm Hammerhand", "short_name": "Horn of Helm",
-		"epithet": "WAR-CRY • THUNDER OF THE DEEP", "cd": 11.0, "duration": 5.0, "base_dmg": 78.0,
+		"epithet": "WAR-CRY • THUNDER OF THE DEEP", "cd": 16.0, "duration": 5.0, "base_dmg": 68.0,
 		"color": Color("#fb923c"), "giver": "aule",
 		"summary": "3 golden shockwaves stun nearby enemies for 2s & surge you with +35% Fury for 5 seconds.",
 		"desc": "Blow the Great Horn of Helm's Deep! Unleashes triple expanding shockwaves (260px) that stun foes for 2.0s, shred armor, and grant +35% Attack Speed & Crit Fury for 5s!"
@@ -401,7 +401,7 @@ const SHOP_ACT_PRICE_MULTS: Array[float] = [1.0, 1.55, 2.25, 3.15]
 const SHIRE_SHOP_ITEMS: Array[Dictionary] = [
 	{"id": "shop_lembas", "name": "Lembas Waybread", "tag": "HEALING", "cost": 75, "desc": "Immediately restore +50 HP (cannot exceed Max HP)."},
 	{"id": "shop_pipeweed", "name": "Longbottom Leaf", "tag": "SPEED & WARD", "cost": 110, "desc": "Gain +12% Attack Speed, +10% Move Speed, and +25 immediate Shield."},
-	{"id": "shop_mithril", "name": "Mithril Satchel", "tag": "META CURRENCY", "cost": 125, "desc": "Gain +18 Mithril Shards to permanently empower your Hero at Rivendell."},
+	{"id": "shop_mithril", "name": "Mithril Satchel", "tag": "META CURRENCY", "cost": 125, "desc": "Gain +10 Mithril Shards to permanently empower your Hero at Rivendell."},
 	{"id": "shop_miruvor", "name": "Draught of Miruvor", "tag": "HP & POWER", "cost": 135, "desc": "Permanently gain +20 Max HP (+20 HP now) and +12% Attack & Special Damage."},
 	{"id": "shop_barrow_whetstone", "name": "Westernesse Whetstone", "tag": "CRIT & BOSS", "cost": 155, "desc": "Gain +10% Critical Hit Chance and +20% Bonus Damage against Bosses & Mini-Bosses."},
 ]
@@ -804,6 +804,6 @@ static func apply_boon_choice(choice: Dictionary, hero: Node, active_boons: Arra
 			"special_cd_mult", "cast_cd_mult", "dash_cd_mult":
 				mods[k] = maxf(0.45, float(mods.get(k, 1.0)) * (1.0 + v))
 			"damage_reduction":
-				mods["damage_reduction"] = minf(0.62, float(mods.get("damage_reduction", 0.0)) + v)
+				mods["damage_reduction"] = minf(0.45, float(mods.get("damage_reduction", 0.0)) + v)
 			_:
 				mods[k] = float(mods.get(k, 0.0)) + v
