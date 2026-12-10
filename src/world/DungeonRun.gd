@@ -138,12 +138,17 @@ func _ready() -> void:
 
 	var hero_id := String(SaveManager.current_save.get("selected_hero_id", "aragorn"))
 	var weapon_id := String(SaveManager.current_save.get("selected_weapon_id", "sword"))
-	var run_mods: Dictionary = RunCatalog.create_base_run_mods(hero_id, DataRegistry.get_hero_mirror_totals(hero_id), SaveManager.get_hero_skill_rank(hero_id, "star_arrows"))
+	var is_mythic_h: bool = DataRegistry.is_hero_mythic(hero_id)
+	if is_mythic_h:
+		weapon_id = String(DataRegistry.get_hero(hero_id).get("embedded_weapon_id", weapon_id))
+	var mirror_totals: Dictionary = {} if is_mythic_h else DataRegistry.get_hero_mirror_totals(hero_id)
+	var run_mods: Dictionary = RunCatalog.create_base_run_mods(hero_id, mirror_totals, 0 if is_mythic_h else SaveManager.get_hero_skill_rank(hero_id, "star_arrows"))
 	hero.apply_loadout(hero_id, weapon_id, run_mods)
-	hero.max_hp = float(int(hero.hero_data["max_hp"]) + int(hero.mods.get("bonus_max_hp", 0)))
-	hero.hp = hero.max_hp
-	hero.shield = float(hero.mods.get("room_shield", 0))
-	hero.death_defiances = int(hero.mods.get("extra_lives", 0))
+	if not is_mythic_h:
+		hero.max_hp = float(int(hero.hero_data["max_hp"]) + int(hero.mods.get("bonus_max_hp", 0)))
+		hero.hp = hero.max_hp
+		hero.shield = float(hero.mods.get("room_shield", 0))
+		hero.death_defiances = int(hero.mods.get("extra_lives", 0))
 	gold = int(hero.mods.get("start_gold", 15))
 
 	projectile_mgr.hero_ref = hero
@@ -550,23 +555,41 @@ func _build_chamber_geometry(kind: String) -> void:
 	for c in caches:
 		var c_node: Sprite2D
 		var ct := String(c["type"])
+		var glow_col := Color("#fde047")
 		if ct == "gold_chest":
 			c_node = LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.75, 1.75), Color("#f5d790"))
+			glow_col = Color("#fbbf24")
 		elif ct == "supply_crates":
 			c_node = LPC.make_pixel_sprite("barrel.png", Rect2(64, 0, 64, 64), Vector2(1.15, 1.15), Color("#b89c74"))
+			glow_col = Color("#86efac")
 		elif ct == "forgotten_urn":
 			c_node = LPC.make_pixel_sprite("inside.png", Rect2(0, 0, 64, 64), Vector2(1.05, 1.05), Color("#c4b5a0"))
+			glow_col = Color("#7dd3fc")
 		elif ct == "runestone":
 			c_node = LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(1.15, 0.72), Color("#9fd4e8"))
+			glow_col = Color("#c084fc")
 		elif ct == "lembas_cache":
 			c_node = LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(0.70, 0.65), Color("#9ad9a8"))
+			glow_col = Color("#4ade80")
 		elif ct == "power_relic" or ct == "power_drop":
 			c_node = LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(1.05, 0.65), Color("#7dd3fc"))
+			glow_col = c.get("power", {}).get("color", Color("#7dd3fc"))
 		else:
 			c_node = LPC.make_pixel_sprite("rock.png", Rect2(0, 0, 64, 64), Vector2(1.10, 1.10), Color("#8cc8e8"))
+			glow_col = Color("#38bdf8")
 		c_node.position = (c["pos"] as Vector2) + Vector2(0.0, -8.0)
 		arena_root.add_child(c_node)
 		c["node"] = c_node
+		c["glow_color"] = glow_col
+		if light_tex != null:
+			var cpl := PointLight2D.new()
+			cpl.position = (c["pos"] as Vector2) + Vector2(0.0, -10.0)
+			cpl.texture = light_tex
+			cpl.color = glow_col
+			cpl.energy = 1.25
+			cpl.texture_scale = 1.65
+			arena_root.add_child(cpl)
+			c["light"] = cpl
 
 
 func _generate_curious_caches(kind: String) -> Array[Dictionary]:
@@ -1280,6 +1303,8 @@ func trigger_nearby_interaction() -> void:
 	elif ptype == "cache":
 		data["opened"] = true
 		var ctype := String(data["type"])
+		if is_instance_valid(data.get("light")):
+			data["light"].queue_free()
 		if is_instance_valid(data.get("node")):
 			var cn: Sprite2D = data["node"]
 			if ctype == "gold_chest":
@@ -1371,10 +1396,19 @@ func resolve_cast_power_choice(accept: bool, new_power: Dictionary = {}) -> void
 	set_run_paused(false)
 
 
+func get_upgrade_mode() -> String:
+	if is_instance_valid(hero):
+		if bool(hero.hero_data.get("is_mythic", false)):
+			return "mythic_hero"
+		if bool(hero.weapon_data.get("is_unique", false)):
+			return "unique_weapon"
+	return "normal"
+
+
 func open_boon_draft(giver_override: Dictionary = {}) -> void:
 	var w_group := String(hero.weapon_data.get("group", "swords"))
 	var giver_id := String(giver_override.get("id", ""))
-	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id, hero.equipped_cast_power, act_index)
+	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id, hero.equipped_cast_power, act_index, get_upgrade_mode())
 	set_run_paused(true)
 	GameEvents.boon_draft_requested.emit(draft["giver"], draft["choices"])
 
@@ -1395,6 +1429,11 @@ func apply_selected_boon(choice: Dictionary) -> void:
 
 func apply_hobbit_offer(offer: Dictionary) -> void:
 	var oid := String(offer["id"])
+	var umode := get_upgrade_mode()
+	if not RunCatalog.is_hobbit_offer_allowed(oid, umode):
+		GameEvents.toast_requested.emit("Restricted by %s rules!" % ("Mythic Hero (Cast & Healing Only)" if umode == "mythic_hero" else "Unique Relic (No Weapon Upgrades)"), Color("#f87171"))
+		set_run_paused(false)
+		return
 	match oid:
 		"phial_galadriel":
 			hero.hp = mini(hero.max_hp, hero.hp + 45)
@@ -1406,7 +1445,8 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 			hero.mods["damage_reduction"] = minf(0.48, float(hero.mods["damage_reduction"]) + 0.10)
 			hero.shield += 25
 		"lembas_feast":
-			hero.max_hp += 25
+			if umode != "mythic_hero":
+				hero.max_hp += 25
 			hero.hp = mini(hero.max_hp, hero.hp + int(round(float(hero.max_hp) * 0.75)))
 		"sam_loyalty":
 			hero.death_defiances += 1
@@ -1435,11 +1475,13 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 
 
 func buy_shop_item(item: Dictionary) -> bool:
+	var sid := String(item["id"])
+	if not RunCatalog.is_shop_item_allowed(sid, get_upgrade_mode()):
+		return false
 	var cost := RunCatalog.get_shop_item_cost(item, act_index)
 	if gold < cost:
 		return false
 	gold -= cost
-	var sid := String(item["id"])
 	match sid:
 		"shop_lembas":
 			hero.hp = mini(hero.max_hp, hero.hp + 50)
@@ -1485,6 +1527,16 @@ func _finish_run(victory: bool, reason: String) -> void:
 	onb["completed"] = true
 	SaveManager.current_save["onboarding"] = onb
 	SaveManager.persist()
+
+	# Evaluate 100% Elvish Runestone Achievements on Victory (queues Rivendell unlock animation!)
+	if victory and is_instance_valid(hero):
+		var newly_ach: Array[Dictionary] = SaveManager.evaluate_achievements(String(hero.hero_data["id"]), String(hero.weapon_data["id"]))
+		for na in newly_ach:
+			new_unlocks.append("Runestone Unlocked: %s" % String(na["name"]))
+			if String(na["id"]) == "ach_all_heroes":
+				new_unlocks.append("MYTHIC HEROES UNLOCKED: Isildur, Lord Elrond & Radagast!")
+			elif String(na["id"]) == "ach_all_weapons":
+				new_unlocks.append("6 UNIQUE HERO-EXCLUSIVE WEAPONS UNLOCKED!")
 
 	GameEvents.run_finished.emit({
 		"victory": victory,
@@ -1924,35 +1976,68 @@ func _draw() -> void:
 				var sp := hp_pos + Vector2(cos(sa), sin(sa)) * (hr * 0.55)
 				draw_colored_polygon(PackedVector2Array([sp + Vector2(-5, 6), sp + Vector2(5, 6), sp + Vector2(0, -10)]), Color("#cbd5e1"))
 
-	# Subtle warning fuse glow on live barrels
+	# Vivid interactive highlight on live explosive barrels & magma crystals!
 	for b in barrels:
 		if not bool(b["alive"]):
 			continue
 		var bpos: Vector2 = b["pos"]
-		var spark_p := 1.0 + sin(_time * 12.0 + bpos.x) * 0.25
-		draw_circle(bpos + Vector2(0.0, -34.0), 6.5 * spark_p, Color("#ff7024", 0.78))
-		draw_circle(bpos + Vector2(0.0, -34.0), 3.0, Color("#fef08a"))
+		var spark_p := 1.0 + sin(_time * 10.5 + bpos.x) * 0.22
+		var ring_r := 25.0 + sin(_time * 5.2 + bpos.y) * 3.0
+		draw_circle(bpos + Vector2(0.0, 4.0), ring_r, Color("#ff6a1a", 0.14))
+		draw_arc(bpos + Vector2(0.0, 4.0), ring_r, 0.0, TAU, 24, Color("#ff8c38", 0.55), 2.0, true)
+		draw_circle(bpos + Vector2(0.0, -34.0), 7.5 * spark_p, Color("#ff7024", 0.85))
+		draw_circle(bpos + Vector2(0.0, -34.0), 3.4, Color("#fef08a"))
+		var mote_y := -38.0 - fmod(_time * 24.0 + absf(bpos.x), 18.0)
+		draw_circle(bpos + Vector2(sin(_time * 7.0 + bpos.y) * 6.0, mote_y), 2.2, Color("#fde047", 0.78))
 
-	# Subtle curiosity glint on undiscovered environmental caches (reveals warm highlight when player approaches!)
+	# Unmistakable luminous highlight animation around ALL unopened collectible/investigatable caches!
 	for c in caches:
 		if bool(c["opened"]):
 			continue
 		var cpos: Vector2 = c["pos"]
 		var dist_h: float = hero.global_position.distance_to(cpos) if is_instance_valid(hero) else 999.0
-		var glint := maxf(0.0, sin(_time * 2.8 + cpos.x * 0.03))
 		var ct_draw := String(c.get("type", ""))
+		var gcol: Color = c.get("glow_color", Color("#fde047"))
 		if ct_draw == "power_relic" or ct_draw == "power_drop":
-			var pcol: Color = c.get("power", {}).get("color", Color("#7dd3fc"))
-			var p_bob := -18.0 + sin(_time * 4.5 + cpos.x * 0.04) * 5.0
-			draw_arc(cpos + Vector2(0.0, 4.0), 30.0 + sin(_time * 4.2) * 3.0, 0.0, TAU, 28, Color(pcol.r, pcol.g, pcol.b, 0.78), 2.5, true)
-			draw_circle(cpos + Vector2(0.0, p_bob), 12.0, Color(pcol.r, pcol.g, pcol.b, 0.45))
-			draw_circle(cpos + Vector2(0.0, p_bob), 6.5, Color.WHITE)
-		elif glint > 0.72:
-			var sp_s := (glint - 0.72) / 0.28
-			draw_circle(cpos + Vector2(6.0, -16.0), 4.5 * sp_s, Color("#fef08a", 0.85 * sp_s))
-		if dist_h < 220.0:
-			var reveal_a := clampf(1.0 - (dist_h / 220.0), 0.15, 0.75)
-			draw_arc(cpos + Vector2(0.0, 6.0), 26.0 + sin(_time * 4.5) * 2.5, 0.0, TAU, 24, Color("#fde047", reveal_a), 2.0, true)
+			gcol = c.get("power", {}).get("color", Color("#7dd3fc"))
+
+		var pulse := 0.5 + 0.5 * sin(_time * 4.4 + cpos.x * 0.03)
+		var ring_rad := 31.0 + pulse * 6.5
+		var prox_boost := clampf(1.0 - (dist_h / 260.0), 0.0, 1.0)
+		# 1. Soft radiant ground glow + dual rotating beacon rings
+		draw_circle(cpos + Vector2(0.0, 4.0), ring_rad, Color(gcol.r, gcol.g, gcol.b, 0.16 + pulse * 0.10 + prox_boost * 0.12))
+		draw_arc(cpos + Vector2(0.0, 4.0), ring_rad, 0.0, TAU, 32, Color(gcol.r, gcol.g, gcol.b, 0.62 + pulse * 0.30), 2.6, true)
+		var rot_a := _time * 1.9 + cpos.x * 0.01
+		for seg in range(4):
+			var sa := rot_a + float(seg) * (TAU * 0.25)
+			draw_arc(cpos + Vector2(0.0, 4.0), ring_rad + 7.5, sa, sa + 0.62, 10, Color(1.0, 0.98, 0.82, 0.52 + pulse * 0.32), 2.0, true)
+
+		# 2. Orbiting rising starlight sparkles around the object
+		for si in range(3):
+			var sa2 := _time * 2.4 + float(si) * (TAU / 3.0) + cpos.y * 0.02
+			var rise := fmod(_time * 22.0 + float(si) * 14.0, 42.0)
+			var sp_pos := cpos + Vector2(cos(sa2) * 24.0, 6.0 - rise)
+			var sp_a := sin((rise / 42.0) * PI)
+			draw_circle(sp_pos, 3.2 * sp_a, Color(gcol.r, gcol.g, gcol.b, 0.9 * sp_a))
+			draw_circle(sp_pos, 1.5 * sp_a, Color(1.0, 1.0, 1.0, sp_a))
+
+		# 3. Crisp floating diamond investigation beacon bobbing clearly above the object!
+		var bob_y := -42.0 + sin(_time * 5.0 + cpos.x * 0.04) * 5.5
+		var top_pt := cpos + Vector2(0.0, bob_y)
+		var d_sz := 8.5 if (ct_draw == "power_relic" or ct_draw == "power_drop") else 7.0
+		var diamond := PackedVector2Array([
+			top_pt + Vector2(0.0, -d_sz),
+			top_pt + Vector2(d_sz * 0.78, 0.0),
+			top_pt + Vector2(0.0, d_sz),
+			top_pt + Vector2(-d_sz * 0.78, 0.0),
+		])
+		draw_circle(top_pt, d_sz + 5.0, Color(gcol.r, gcol.g, gcol.b, 0.28 + pulse * 0.18))
+		draw_colored_polygon(diamond, gcol)
+		draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color.WHITE, 1.6, true)
+
+		# 4. Gentle light pulse on attached PointLight2D
+		if is_instance_valid(c.get("light")):
+			c["light"].energy = 1.05 + pulse * 0.45 + prox_boost * 0.35
 
 	# Live Active Middle-earth Cast Power Visuals (Great Eagles, Rohirrim, Wizard Beams, Ent Roots, Troll Aura!)
 	for fx in active_power_effects:

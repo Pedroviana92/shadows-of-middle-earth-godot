@@ -37,8 +37,9 @@ func _run_all_tests() -> void:
 	var data_reg: Node = root.get_node("DataRegistry")
 	var events: Node = root.get_node("GameEvents")
 	_assert(save_mgr != null and data_reg != null and events != null, "Autoloads present")
-	_assert(data_reg.HEROES.size() == 7, "7 Heroes registered")
-	_assert(data_reg.WEAPONS.size() == 14, "14 Weapons registered")
+	_assert(data_reg.HEROES.size() == 9 and data_reg.get_core_heroes().size() == 6 and data_reg.get_mythic_heroes().size() == 3, "9 Heroes registered (6 Core + 3 Mythic: Isildur, Elrond, Radagast)")
+	_assert(data_reg.WEAPONS.size() == 23 and data_reg.get_standard_weapons().size() == 14 and data_reg.get_unique_weapons().size() == 6, "23 Weapons registered (14 Standard + 6 Unique Hero-Exclusive + 3 Mythic Embedded)")
+	_assert(data_reg.ACHIEVEMENTS.size() == 18, "18 Elvish Runestone Achievements registered")
 	_assert(RunCatalog.ENEMY_TYPES.size() == 17, "17 Tolkien Enemy types registered")
 	_assert(RunCatalog.MINIBOSS_TYPES.size() == 5, "5 Elite Mini-Bosses registered")
 	_assert(RunCatalog.BOSS_DEFINITIONS.size() == 4, "4 Multi-Phase Bosses registered")
@@ -84,7 +85,7 @@ func _run_all_tests() -> void:
 	var hub: Node2D = main_scene.hub_scene
 	var hub_ui: CanvasLayer = main_scene.hub_ui
 	_assert(hub is Node2D and hub_ui != null, "2D RivendellHub & HubInterface loaded cleanly")
-	_assert(hub.stations.size() == 6, "All 6 Rivendell shrines spawned")
+	_assert(hub.stations.size() == 7, "All 7 Rivendell shrines spawned (including Shrine of Completion)")
 	_assert(hub.trees.size() == 6 and hub.braziers.size() == 6, "Pixel-art Mallorn trees & PointLight2D braziers spawned")
 
 	hub_ui.close_modal()
@@ -223,7 +224,7 @@ func _run_all_tests() -> void:
 	run._process(0.12)
 	run.hero.apply_loadout("legolas", "bow", run.hero.mods)
 
-	# Test ALL 28 Hero x Weapon Signature Specials!
+	# Test ALL 36 Hero x Weapon Signature Specials!
 	var specials_ok := 0
 	for h_def in data_reg.HEROES:
 		for w_id in ["sword", "bow", "wand", "axe"]:
@@ -231,12 +232,18 @@ func _run_all_tests() -> void:
 			run.hero.special_cd = 0.0
 			run.hero._perform_signature_special()
 			specials_ok += 1
-	_assert(specials_ok == 28, "All 28 Hero x Weapon Signature Specials executed cleanly")
+	_assert(specials_ok == 36, "All 36 Hero x Weapon Signature Specials executed cleanly")
+	run.hero.apply_loadout("legolas", "bow", run.hero.mods)
 
-	# Test Explosive Barrel & Randomized Curious Discovery Caches
+	# Test Explosive Barrel & Highlighted Curious Discovery Caches
 	_assert(run.barrels.size() >= 2, "LPC oak oil barrels spawned")
 	run._detonate_barrel(run.barrels[0]["pos"], String(run.barrels[0]["type"]))
 	_assert(run.caches.size() >= 2, "Chamber spawns randomized curious discovery caches (%d)" % run.caches.size())
+	var caches_lit := true
+	for c_lit in run.caches:
+		if not c_lit.has("glow_color") or not is_instance_valid(c_lit.get("light")):
+			caches_lit = false
+	_assert(caches_lit, "Every unopened collectible cache has luminous PointLight2D & glow highlight")
 	var cache_types: Dictionary = {}
 	for c_item in run.caches:
 		cache_types[String(c_item.get("type", ""))] = true
@@ -473,6 +480,99 @@ func _run_all_tests() -> void:
 
 	events.return_to_hub_requested.emit()
 	_assert(main_scene.hub_scene is Node2D and main_scene.run_scene == null, "Returning reloads 2D Rivendell Hub cleanly")
+
+	print("\n=== 5. COMPLETION SHRINE, UNIQUE WEAPONS, MYTHIC HEROES & UNLOCK ANIMATION ===")
+	var hub_ui2: CanvasLayer = main_scene.hub_ui
+	hub_ui2._check_pending_achievements()
+	_assert(hub_ui2.ach_banner_wrap.visible and hub_ui2.ach_timer > 0.0, "Returning to Rivendell after unlocking an achievement plays animated Elvish Runestone banner")
+	hub_ui2.open_station_modal("achievements")
+	_assert(hub_ui2.active_modal == "achievements", "Shrine of Completion (Elvish Runestones) modal opens cleanly")
+	hub_ui2.close_modal()
+
+	# Verify hidden achievements stay strictly hidden before prerequisites are met!
+	var unlocked_now: Array = save_mgr.current_save.get("unlocked_achievements", [])
+	var sec_hidden_ok := true
+	for a_chk in data_reg.ACHIEVEMENTS:
+		if not String(a_chk.get("hidden_until", "")).is_empty() and data_reg.is_achievement_visible(a_chk, unlocked_now):
+			sec_hidden_ok = false
+	_assert(sec_hidden_ok, "All 9 secret Unique Weapon & Mythic Hero achievements remain hidden until prerequisites unlocked")
+
+	# Complete a run with all 6 Core Heroes -> unlocks Masters of the Fellowship + 3 Mythic Heroes (Isildur, Elrond, Radagast)!
+	for ch in data_reg.get_core_heroes():
+		save_mgr.evaluate_achievements(String(ch["id"]), "sword")
+	_assert("ach_all_heroes" in save_mgr.current_save["unlocked_achievements"], "Completing a run with all 6 Core Heroes unlocks 'Masters of the Fellowship'")
+	_assert("isildur" in save_mgr.current_save["unlocked_heroes"] and "elrond" in save_mgr.current_save["unlocked_heroes"] and "radagast" in save_mgr.current_save["unlocked_heroes"], "Masters of the Fellowship unlocks Mythic Heroes: Isildur, Lord Elrond & Radagast")
+	_assert(data_reg.is_achievement_visible(data_reg.get_achievement("ach_mythic_elrond"), save_mgr.current_save["unlocked_achievements"]), "Hidden Mythic Hero Runestones become visible after unlocking Masters of the Fellowship")
+
+	# Complete a run with all 14 Standard Weapons -> unlocks Armory of the Elder Days + 6 Unique Hero-Exclusive Weapons!
+	for sw in data_reg.get_standard_weapons():
+		save_mgr.evaluate_achievements("aragorn", String(sw["id"]))
+	_assert("ach_all_weapons" in save_mgr.current_save["unlocked_achievements"], "Completing a run with all 14 Standard Weapons unlocks 'Armory of the Elder Days'")
+	var all_u_unlocked := true
+	for uw in data_reg.get_unique_weapons():
+		if not (String(uw["id"]) in save_mgr.current_save["unlocked_weapons"]):
+			all_u_unlocked = false
+	_assert(all_u_unlocked, "Armory of the Elder Days unlocks all 6 Unique Character-Exclusive Weapons")
+	_assert(data_reg.is_achievement_visible(data_reg.get_achievement("ach_unique_narsil"), save_mgr.current_save["unlocked_achievements"]), "Hidden Unique Weapon Runestones become visible after unlocking Armory of the Elder Days")
+
+	# Verify Unique Weapon Character Exclusivity & No-Weapon-Upgrades Rule!
+	_assert(bool(data_reg.can_hero_equip_weapon("aragorn", "unique_narsil_reforged")["ok"]), "Aragorn can equip his exclusive Old Sword of Isildur (Narsil)")
+	_assert(not bool(data_reg.can_hero_equip_weapon("legolas", "unique_narsil_reforged")["ok"]), "Legolas CANNOT equip Aragorn's exclusive Old Sword of Isildur")
+	var uniq_boon_ok := true
+	for _u_try in range(12):
+		var ud := RunCatalog.generate_boon_draft("swords", [], 0.0, "", {}, 2, "unique_weapon")
+		for uc in ud["choices"]:
+			if RunCatalog.is_boon_weapon_related(uc):
+				uniq_boon_ok = false
+	_assert(uniq_boon_ok and not RunCatalog.is_shop_item_allowed("shop_barrow_whetstone", "unique_weapon"), "Unique Exclusive Weapons strictly forbid weapon-related Boons & Shop upgrades")
+
+	# Verify Mythic Hero Rules (Embedded Weapon Lock, Cast-Only Run Boons, Bespoke Movesets)!
+	_assert(not bool(data_reg.can_hero_equip_weapon("elrond", "sword")["ok"]) and bool(data_reg.can_hero_equip_weapon("elrond", "mythic_hadhafang_vilya")["ok"]), "Mythic Hero Lord Elrond locks strictly to embedded Hadhafang & Vilya")
+	var mythic_cast_only := true
+	for _m_try in range(10):
+		var md := RunCatalog.generate_boon_draft("swords", [], 0.0, "", {}, 2, "mythic_hero")
+		for mc in md["choices"]:
+			var mk := String(mc.get("kind", ""))
+			var mid := String(mc.get("id", ""))
+			if mk != "cast_power" and not (mid in ["varda_silmaril_cast", "elrond_council_wisdom"]):
+				mythic_cast_only = false
+	_assert(mythic_cast_only and not RunCatalog.is_shop_item_allowed("shop_miruvor", "mythic_hero"), "Mythic Heroes can ONLY upgrade Cast Powers & buy Restoration/Mithril during runs")
+
+	# Execute primary, charged, and special attacks across ALL 6 Unique Weapons & ALL 3 Mythic Heroes!
+	var test_hero: CharacterBody2D = main_scene.hub_scene.hero
+	var relics_ok := 0
+	for uw2 in data_reg.get_unique_weapons():
+		test_hero.apply_loadout(String(uw2["exclusive_hero_id"]), String(uw2["id"]))
+		test_hero.attack_cd = 0.0
+		test_hero._perform_primary_attack()
+		test_hero._perform_charged_attack()
+		test_hero.special_cd = 0.0
+		test_hero._perform_signature_special()
+		relics_ok += 1
+	for mh2 in data_reg.get_mythic_heroes():
+		test_hero.apply_loadout(String(mh2["id"]), String(mh2["embedded_weapon_id"]))
+		test_hero.attack_cd = 0.0
+		test_hero._perform_primary_attack()
+		test_hero._perform_charged_attack()
+		test_hero.special_cd = 0.0
+		test_hero._perform_signature_special()
+		relics_ok += 1
+	_assert(relics_ok == 9, "All 6 Unique Hero-Exclusive Weapons + 3 Mythic Heroes execute custom primary, charged & special kits cleanly")
+
+	# Verify Maxing all Mirror upgrades for all 6 Core Heroes unlocks Light of Eärendil Perfected!
+	for ch_m in data_reg.get_core_heroes():
+		for sk_m in data_reg.MIRROR_TREE_SKILLS:
+			save_mgr.set_hero_skill_rank(String(ch_m["id"]), String(sk_m["id"]), int(sk_m["max_rank"]))
+	save_mgr.evaluate_achievements()
+	_assert("ach_all_mirror_max" in save_mgr.current_save["unlocked_achievements"], "Maxing all Mirror of Galadriel upgrades across all 6 Core Heroes unlocks 'Light of Eärendil Perfected'")
+
+	# Verify Hidden Unique Weapon & Mythic Hero Victory Achievements reach 100%!
+	for uw3 in data_reg.get_unique_weapons():
+		save_mgr.evaluate_achievements(String(uw3["exclusive_hero_id"]), String(uw3["id"]))
+	for mh3 in data_reg.get_mythic_heroes():
+		save_mgr.evaluate_achievements(String(mh3["id"]), String(mh3["embedded_weapon_id"]))
+	var comp_final: Dictionary = data_reg.get_completion_summary(save_mgr.current_save)
+	_assert(int(comp_final["percent"]) == 100 and int(comp_final["unlocked_count"]) == 18, "Completing all goals illuminates 18/18 Elvish Runestones (100% Completion!)")
 
 	save_mgr.delete_slot(3)
 	save_mgr.set_active_slot(1)

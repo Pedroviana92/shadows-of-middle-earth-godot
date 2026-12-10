@@ -9,7 +9,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "aragorn", "name": "Aragorn", "title": "Ranger of the North • Heir of Isildur",
 		"unlocked_by_default": true, "unlock_hint": "Available from the beginning",
 		"default_weapon_id": "sword",
-		"signature_weapons": ["sword", "greatsword", "scimitar"],
+		"unique_weapon_id": "unique_narsil_reforged",
+		"signature_weapons": ["sword", "greatsword", "scimitar", "unique_narsil_reforged"],
 		"good_weapons": ["bow", "fire_shortbow", "shield_sword", "twin_daggers", "spear"],
 		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
 		"mismatch_note": "Martial Ranger — untrained in arcane staves & magic (-42% DMG)",
@@ -24,7 +25,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "legolas", "name": "Legolas", "title": "Prince of Mirkwood",
 		"unlocked_by_default": true, "unlock_hint": "Available from the beginning",
 		"default_weapon_id": "bow",
-		"signature_weapons": ["bow", "greatbow", "fire_shortbow", "twin_daggers"],
+		"unique_weapon_id": "unique_mirkwood_starbow",
+		"signature_weapons": ["bow", "greatbow", "fire_shortbow", "twin_daggers", "unique_mirkwood_starbow"],
 		"good_weapons": ["sword", "scimitar", "spear"],
 		"mismatch_weapons": ["wand", "staff_sword", "starlight", "axe", "hammer"],
 		"mismatch_note": "Woodland Archer — untrained in arcane magic & heavy brute weapons (-42% DMG)",
@@ -39,7 +41,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "gimli", "name": "Gimli", "title": "Son of Glóin • Lord of the Glittering Caves",
 		"unlocked_by_default": true, "unlock_hint": "Available from the beginning",
 		"default_weapon_id": "sword",
-		"signature_weapons": ["axe", "hammer"],
+		"unique_weapon_id": "unique_khazad_twin_axes",
+		"signature_weapons": ["axe", "hammer", "unique_khazad_twin_axes"],
 		"good_weapons": ["sword", "shield_sword", "greatsword"],
 		"mismatch_weapons": ["wand", "staff_sword", "starlight", "bow", "greatbow", "fire_shortbow"],
 		"mismatch_note": "Dwarven Warrior — untrained in arcane magic & bows (-42% DMG)",
@@ -54,7 +57,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "gandalf", "name": "Gandalf", "title": "Mithrandir • Wielder of the Secret Fire",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Saruman in Isengard to unlock",
 		"default_weapon_id": "staff_sword",
-		"signature_weapons": ["wand", "staff_sword", "starlight"],
+		"unique_weapon_id": "unique_staff_secret_fire",
+		"signature_weapons": ["wand", "staff_sword", "starlight", "unique_staff_secret_fire"],
 		"good_weapons": ["sword", "greatsword"],
 		"mismatch_weapons": ["axe", "hammer", "bow", "greatbow", "fire_shortbow"],
 		"mismatch_note": "Istari Wizard — untrained in Dwarven axes, hammers & bows (-42% DMG)",
@@ -69,7 +73,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "galadriel", "name": "Galadriel", "title": "Lady of Lothlórien",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Sauron in Mordor to unlock",
 		"default_weapon_id": "starlight",
-		"signature_weapons": ["starlight", "wand", "staff_sword"],
+		"unique_weapon_id": "unique_nenya_star_scepter",
+		"signature_weapons": ["starlight", "wand", "staff_sword", "unique_nenya_star_scepter"],
 		"good_weapons": ["spear", "greatbow", "bow", "twin_daggers"],
 		"mismatch_weapons": ["axe", "hammer", "shield_sword", "greatsword"],
 		"mismatch_note": "Arcane Elven Lady — untrained in heavy brute iron weapons (-42% DMG)",
@@ -84,7 +89,8 @@ const HEROES: Array[Dictionary] = [
 		"id": "boromir", "name": "Boromir", "title": "Captain of the White Tower",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Corrupted Boromir at Amon Hen to unlock",
 		"default_weapon_id": "shield_sword",
-		"signature_weapons": ["shield_sword", "sword", "bow", "greatbow"],
+		"unique_weapon_id": "unique_tower_guard_blade",
+		"signature_weapons": ["shield_sword", "sword", "bow", "greatbow", "unique_tower_guard_blade"],
 		"good_weapons": ["fire_shortbow", "scimitar", "greatsword", "spear", "axe"],
 		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
 		"mismatch_note": "Captain of Gondor — untrained in arcane staves & magic (-42% DMG)",
@@ -95,20 +101,55 @@ const HEROES: Array[Dictionary] = [
 		"color": Color("#f2c76e"), "accent": Color("#e2e8f0"),
 		"sprite": "res://assets/sprites/heroes/boromir.png", "normal": "res://assets/sprites/heroes/boromir_n.png",
 	},
+	# 3 MYTHIC SECRET HEROES — Unlocked via 'Masters of the Fellowship' Achievement (Beat Sauron with all 6 Core Heroes!)
+	# Embedded Mythic Weapons & Innate Perfection: Cannot swap weapons, need no Mirror upgrades, only Cast upgrades in runs!
 	{
-		"id": "isildur", "name": "Isildur", "title": "High King of Arnor & Gondor",
-		"unlocked_by_default": false, "unlock_hint": "Defeat Sauron in Mordor to unlock",
-		"default_weapon_id": "greatsword",
-		"signature_weapons": ["greatsword", "sword", "spear"],
-		"good_weapons": ["greatbow", "bow", "shield_sword", "scimitar"],
-		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
-		"mismatch_note": "Númenórean King — untrained in arcane staves & magic (-42% DMG)",
-		"passive_name": "Sovereign Precision",
-		"passive_desc": "High +10% innate Critical Strike Chance and swift royal footwork.",
-		"lore": "Ancient Númenórean king who severed the One Ring from Sauron's hand with Narsil.",
-		"max_hp": 122, "move_speed": 322.0, "dash_dist": 200.0, "dash_cd": 0.53, "armor": 0.12, "crit_chance": 0.10,
+		"id": "isildur", "name": "Isildur", "title": "Mythic High King of Arnor & Gondor",
+		"is_mythic": true, "embedded_weapon_id": "mythic_narsil_king",
+		"unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 6 Core Heroes",
+		"default_weapon_id": "mythic_narsil_king",
+		"signature_weapons": ["mythic_narsil_king"],
+		"good_weapons": [],
+		"mismatch_weapons": [],
+		"mismatch_note": "Wields his embedded Mythic Relic: Narsil, Blade of the High King.",
+		"passive_name": "High King's Sovereign Edge [MYTHIC]",
+		"passive_desc": "Embedded Narsil unleashes Dunharrow spectral waves & +60% Execute DMG. Innate perfection — no Shrine upgrades needed; only [Q] Cast upgrades in runs.",
+		"lore": "Ancient Númenórean High King who severed the One Ring from Sauron's hand. Enters battle at peak sovereign mastery.",
+		"max_hp": 160, "move_speed": 338.0, "dash_dist": 210.0, "dash_cd": 0.46, "armor": 0.18, "crit_chance": 0.20,
 		"color": Color("#62f2b0"), "accent": Color("#f5dca4"),
 		"sprite": "res://assets/sprites/heroes/isildur.png", "normal": "res://assets/sprites/heroes/isildur_n.png",
+	},
+	{
+		"id": "elrond", "name": "Lord Elrond", "title": "Mythic Lord of Rivendell • Keeper of Vilya",
+		"is_mythic": true, "embedded_weapon_id": "mythic_hadhafang_vilya",
+		"unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 6 Core Heroes",
+		"default_weapon_id": "mythic_hadhafang_vilya",
+		"signature_weapons": ["mythic_hadhafang_vilya"],
+		"good_weapons": [],
+		"mismatch_weapons": [],
+		"mismatch_note": "Wields his embedded Mythic Relic: Hadhafang & Ring of Air Vilya.",
+		"passive_name": "Flood of Bruinen & Vilya [MYTHIC]",
+		"passive_desc": "Embedded Hadhafang fires wind-crescents & healing Bruinen tidal waves (+5 HP every 3rd hit, +18 Chamber Shield). Only [Q] Cast upgrades in runs.",
+		"lore": "Half-elven Master of Imladris and bearer of Vilya, mightiest of the Three Rings. Commands river-floods, storm-winds, and timeless blade artistry.",
+		"max_hp": 152, "move_speed": 344.0, "dash_dist": 215.0, "dash_cd": 0.45, "armor": 0.16, "crit_chance": 0.18,
+		"color": Color("#60a5fa"), "accent": Color("#fde047"),
+		"sprite": "res://assets/sprites/heroes/elrond.png", "normal": "res://assets/sprites/heroes/aragorn_n.png",
+	},
+	{
+		"id": "radagast", "name": "Radagast", "title": "Mythic Brown Wizard of Rhosgobel",
+		"is_mythic": true, "embedded_weapon_id": "mythic_rhosgobel_staff",
+		"unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 6 Core Heroes",
+		"default_weapon_id": "mythic_rhosgobel_staff",
+		"signature_weapons": ["mythic_rhosgobel_staff"],
+		"good_weapons": [],
+		"mismatch_weapons": [],
+		"mismatch_note": "Wields his embedded Mythic Relic: Staff of Rhosgobel & Woodland Flock.",
+		"passive_name": "Master of Birds & Beasts [MYTHIC]",
+		"passive_desc": "Embedded Woodland Staff fires homing emerald orbs, calls swooping hawks every 2nd strike, and roots foes in Fangorn brambles. Only [Q] Cast upgrades in runs.",
+		"lore": "Aiwendil, Istari friend of all birds and beasts of Mirkwood. Glides swiftly through danger while summoning furious woodland flocks and living roots.",
+		"max_hp": 148, "move_speed": 360.0, "dash_dist": 225.0, "dash_cd": 0.42, "armor": 0.14, "crit_chance": 0.16,
+		"color": Color("#86efac"), "accent": Color("#d97706"),
+		"sprite": "res://assets/sprites/heroes/radagast.png", "normal": "res://assets/sprites/heroes/gandalf_n.png",
 	},
 ]
 
@@ -118,6 +159,7 @@ const WEAPON_GROUPS: Array[Dictionary] = [
 	{"id": "bows", "label": "-> Bows"},
 	{"id": "magic", "label": "* Magic"},
 	{"id": "heavy", "label": "T Heavy"},
+	{"id": "unique", "label": "* Unique Relics"},
 ]
 
 const WEAPONS: Array[Dictionary] = [
@@ -139,6 +181,24 @@ const WEAPONS: Array[Dictionary] = [
 	{"id": "shield_sword", "group": "heavy", "icon": "[#]", "name": "Gondorian Blade & Shield", "short_name": "Sword & Shield", "category": "Heavy • Vanguard", "unlocked_by_default": false, "unlock_hint": "Defeat Corrupted Boromir at Amon Hen (Act I) to unlock", "attack_name": "White Tower Strike", "attack_style": "Stalwart broadsword blows with +12% innate damage reduction.", "cast_name": "Horn of Gondor", "cast_desc": "Sound the war-horn to stun enemies and surge with Fury.", "attack_dmg": 27, "attack_spd": 0.98, "attack_range": 100.0, "special_dmg": 56, "special_cd": 2.35, "cast_dmg": 34, "cast_cd": 4.0, "crit_chance": 0.12, "color": Color("#f2c76e")},
 	{"id": "spear", "group": "heavy", "icon": "Y", "name": "Aeglos, Elven War-Spear", "short_name": "War-Spear", "category": "Heavy • Long Thrust", "unlocked_by_default": false, "unlock_hint": "Defeat The Nazgûl at Weathertop (Act II) to unlock", "attack_name": "Gil-galad Thrust", "attack_style": "Long-reach piercing thrusts hitting 155px ahead!", "cast_name": "Halberd Whirlwind", "cast_desc": "Sweep Aeglos in a 360° snow-bright ring.", "attack_dmg": 28, "attack_spd": 1.18, "attack_range": 156.0, "special_dmg": 62, "special_cd": 2.4, "cast_dmg": 42, "cast_cd": 2.9, "crit_chance": 0.18, "color": Color("#7dd3fc")},
 	{"id": "hammer", "group": "heavy", "icon": "T", "name": "Durin's Forge War-Hammer", "short_name": "War-Hammer", "category": "Heavy • Quake Slam", "unlocked_by_default": false, "unlock_hint": "Defeat Sauron in Mordor (Act IV) to unlock", "attack_name": "Anvil Tremor", "attack_style": "Crushing war-hammer swings sending shockwaves forward.", "cast_name": "Molten Anvil Toss", "cast_desc": "Lob a blazing forge hammer creating a fiery crater.", "attack_dmg": 42, "attack_spd": 0.74, "attack_range": 116.0, "special_dmg": 78, "special_cd": 3.1, "cast_dmg": 56, "cast_cd": 3.4, "crit_chance": 0.14, "color": Color("#f97316")},
+
+	# ==========================================================================
+	# 6 UNIQUE CHARACTER-EXCLUSIVE LEGENDARY WEAPONS (Unlocked via 'Armory of the Elder Days' — Beat Sauron with all 14 Standard Weapons!)
+	# Cannot be upgraded during runs (only non-weapon boons/upgrades allowed) — peak bespoke movesets out of the box!
+	# ==========================================================================
+	{"id": "unique_narsil_reforged", "group": "swords", "is_unique": true, "exclusive_hero_id": "aragorn", "no_weapon_upgrades": true, "icon": "[*]", "name": "Old Sword of Isildur (Narsil)", "short_name": "Old Narsil", "category": "UNIQUE • Aragorn Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Sovereign Solar Wave", "attack_style": "Wide 360° royal blade sweeps hurling piercing golden sword-waves on every swing! (Non-upgradeable)", "cast_name": "King's Judgment", "cast_desc": "Charged Strike erupts a 360° Sun-Shatter Nova + 6 radial solar blades.", "attack_dmg": 46, "attack_spd": 1.18, "attack_range": 134.0, "special_dmg": 96, "special_cd": 2.0, "cast_dmg": 45, "cast_cd": 2.8, "crit_chance": 0.24, "color": Color("#fde047")},
+	{"id": "unique_mirkwood_starbow", "group": "bows", "is_unique": true, "exclusive_hero_id": "legolas", "no_weapon_upgrades": true, "icon": "[*]", "name": "Belthronding, Star-Bow of the Eldar", "short_name": "Eldar Star-Bow", "category": "UNIQUE • Legolas Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Starlight Tri-Volley", "attack_style": "Fires a piercing 3-arrow starlight fan + automatic homing Moon-Arrow every 3rd draw! (Non-upgradeable)", "cast_name": "Twin Star-Piercer", "cast_desc": "Charged Strike fires a colossal piercing silver lance with frost burst.", "attack_dmg": 42, "attack_spd": 1.32, "attack_range": 560.0, "special_dmg": 52, "special_cd": 2.05, "cast_dmg": 45, "cast_cd": 2.8, "crit_chance": 0.30, "color": Color("#86efac")},
+	{"id": "unique_khazad_twin_axes", "group": "heavy", "is_unique": true, "exclusive_hero_id": "gimli", "no_weapon_upgrades": true, "icon": "[*]", "name": "Twin Axes of Durin's Folk", "short_name": "Durin Twin Axes", "category": "UNIQUE • Gimli Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Double-Axe Cross Tempest", "attack_style": "Blistering 360° twin-axe cross slashes + hurls TWO counter-spinning boomerang axes every 2nd strike! (Non-upgradeable)", "cast_name": "Molten Khazâd Quake", "cast_desc": "Charged Strike shatters the ground in 5 blazing Dwarven fissures.", "attack_dmg": 50, "attack_spd": 1.12, "attack_range": 128.0, "special_dmg": 102, "special_cd": 2.25, "cast_dmg": 48, "cast_cd": 3.0, "crit_chance": 0.22, "color": Color("#fb923c")},
+	{"id": "unique_staff_secret_fire", "group": "magic", "is_unique": true, "exclusive_hero_id": "gandalf", "no_weapon_upgrades": true, "icon": "[*]", "name": "Staff of the Secret Fire", "short_name": "Secret Fire Staff", "category": "UNIQUE • Gandalf Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Twin Anor Supernovas", "attack_style": "Fires twin explosive homing Flame of Anor orbs + wide Glamdring arcane slashes! (Non-upgradeable)", "cast_name": "Istari Sky-Storm", "cast_desc": "Charged Strike calls down 5 blinding sky-lightning pillars across foes.", "attack_dmg": 48, "attack_spd": 1.18, "attack_range": 460.0, "special_dmg": 106, "special_cd": 2.2, "cast_dmg": 54, "cast_cd": 3.0, "crit_chance": 0.24, "color": Color("#ffe082")},
+	{"id": "unique_tower_guard_blade", "group": "heavy", "is_unique": true, "exclusive_hero_id": "boromir", "no_weapon_upgrades": true, "icon": "[*]", "name": "Horn-Blade of the White Tower", "short_name": "White Tower Blade", "category": "UNIQUE • Boromir Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Gondorian Vanguard Combo", "attack_style": "Heavy royal blade & shield strikes (+18% DR) unleashing a stunning Horn Shockwave every 3rd hit! (Non-upgradeable)", "cast_name": "Citadel Phalanx Charge", "cast_desc": "Charged Strike surges forward invulnerably, blasting foes & granting +24 Shield.", "attack_dmg": 48, "attack_spd": 1.14, "attack_range": 124.0, "special_dmg": 98, "special_cd": 2.1, "cast_dmg": 46, "cast_cd": 3.2, "crit_chance": 0.20, "color": Color("#f2c76e")},
+	{"id": "unique_nenya_star_scepter", "group": "magic", "is_unique": true, "exclusive_hero_id": "galadriel", "no_weapon_upgrades": true, "icon": "[*]", "name": "Scepter of Nenya & Eärendil", "short_name": "Nenya Scepter", "category": "UNIQUE • Galadriel Exclusive", "unlocked_by_default": false, "unlock_hint": "Achievement Unlock: Complete a run with all 14 Standard Weapons", "attack_name": "Lórien Prism Cascade", "attack_style": "Fires 3 piercing frost-starlight prisms that deeply chill foes & heal +2 HP on combo finishers! (Non-upgradeable)", "cast_name": "Valinor Eclipse Mandala", "cast_desc": "Charged Strike blooms an 8-point frost mandala shattering shadows.", "attack_dmg": 44, "attack_spd": 1.28, "attack_range": 480.0, "special_dmg": 96, "special_cd": 2.1, "cast_dmg": 50, "cast_cd": 3.2, "crit_chance": 0.26, "color": Color("#bae6fd")},
+
+	# ==========================================================================
+	# 3 MYTHIC EMBEDDED WEAPONS (Permanently bound to Isildur, Lord Elrond & Radagast!)
+	# ==========================================================================
+	{"id": "mythic_narsil_king", "group": "swords", "is_mythic_embedded": true, "exclusive_hero_id": "isildur", "no_weapon_upgrades": true, "icon": "[M]", "name": "Narsil, Blade of the High King", "short_name": "King's Narsil", "category": "MYTHIC EMBEDDED • Isildur", "unlocked_by_default": false, "unlock_hint": "Embedded Mythic Armament of Isildur", "attack_name": "Oathbreaker Sovereign Cleave", "attack_style": "Colossal emerald-gold sweeps launching spectral phantom waves & +60% Execute DMG!", "cast_name": "Dunharrow Blades", "cast_desc": "Charged Strike summons 5 homing spectral Dunharrow blades.", "attack_dmg": 58, "attack_spd": 1.24, "attack_range": 144.0, "special_dmg": 118, "special_cd": 1.85, "cast_dmg": 52, "cast_cd": 2.6, "crit_chance": 0.28, "color": Color("#62f2b0")},
+	{"id": "mythic_hadhafang_vilya", "group": "swords", "is_mythic_embedded": true, "exclusive_hero_id": "elrond", "no_weapon_upgrades": true, "icon": "[M]", "name": "Hadhafang & Ring of Air Vilya", "short_name": "Hadhafang & Vilya", "category": "MYTHIC EMBEDDED • Lord Elrond", "unlocked_by_default": false, "unlock_hint": "Embedded Mythic Armament of Lord Elrond", "attack_name": "Bruinen Wind-Sabre Dance", "attack_style": "Swift crescent wind-slashes calling a healing Bruinen tidal surge (+5 HP & chill) every 3rd hit!", "cast_name": "Flood of Bruinen", "cast_desc": "Charged Strike erupts a 360° tidal vortex washing enemies away.", "attack_dmg": 54, "attack_spd": 1.32, "attack_range": 138.0, "special_dmg": 116, "special_cd": 1.85, "cast_dmg": 52, "cast_cd": 2.6, "crit_chance": 0.26, "color": Color("#60a5fa")},
+	{"id": "mythic_rhosgobel_staff", "group": "magic", "is_mythic_embedded": true, "exclusive_hero_id": "radagast", "no_weapon_upgrades": true, "icon": "[M]", "name": "Staff of Rhosgobel & Woodland Flock", "short_name": "Rhosgobel Staff", "category": "MYTHIC EMBEDDED • Radagast", "unlocked_by_default": false, "unlock_hint": "Embedded Mythic Armament of Radagast", "attack_name": "Woodland Orbs & Hawk Flock", "attack_style": "Rapid homing forest orbs + swooping woodland hawks every 2nd cast!", "cast_name": "Fangorn Bramble Surge", "cast_desc": "Charged Strike erupts entangling Fangorn roots stunning all foes for 2.2s.", "attack_dmg": 52, "attack_spd": 1.30, "attack_range": 480.0, "special_dmg": 114, "special_cd": 1.9, "cast_dmg": 56, "cast_cd": 2.5, "crit_chance": 0.25, "color": Color("#86efac")},
 ]
 
 # 28 Hero x Weapon-Family Signature Specials
@@ -180,10 +240,22 @@ const HERO_WEAPON_SPECIALS: Dictionary = {
 		"magic": {"id": "boromir_magic", "name": "Beacon of Minas Tirith", "archetype": "magic_dome", "style_tag": "RADIANT BEACON DOME", "shout": "THE BEACONS ARE LIT!", "color": Color("#fbbf24"), "accent": Color("#ff7024"), "radius": 230.0, "dmg_mult": 1.28, "desc": "Ignite a towering golden beacon blast stunning and burning foes while granting Shield & Fury."},
 	},
 	"isildur": {
-		"swords": {"id": "isildur_swords", "name": "Narsil Ring-Severance", "archetype": "phantom_dash_slash", "style_tag": "PHANTOM EXECUTE DASH-SLASH", "shout": "SEVER THE SHADOW!", "color": Color("#62f2b0"), "accent": Color("#f5dca4"), "radius": 162.0, "dmg_mult": 1.36, "desc": "Blink-slash across the battlefield leaving spectral Oathbreaker echoes with +70% Execute DMG!"},
+		"swords": {"id": "isildur_swords", "name": "Narsil Ring-Severance", "archetype": "phantom_dash_slash", "style_tag": "MYTHIC PHANTOM EXECUTE DASH-SLASH", "shout": "SEVER THE SHADOW!", "color": Color("#62f2b0"), "accent": Color("#f5dca4"), "radius": 185.0, "dmg_mult": 1.48, "desc": "Blink-slash across the battlefield leaving exploding Oathbreaker echoes with +60% Execute DMG!"},
 		"bows": {"id": "isildur_bows", "name": "Númenórean Rail-Shot", "archetype": "charged_super_bow", "style_tag": "SPECTRAL EXECUTE SUPER-BEAM", "shout": "ROYAL EXECUTION!", "color": Color("#62f2b0"), "accent": Color("#fde047"), "radius": 880.0, "dmg_mult": 2.28, "desc": "Draw a ghostly Númenórean shaft and loose a piercing spectral beam executing wounded foes!"},
 		"magic": {"id": "isildur_magic", "name": "Wrath of Dunharrow", "archetype": "magic_dome", "style_tag": "SPECTRAL OATHBREAKER DOME", "shout": "FULFILL YOUR OATH!", "color": Color("#34d399"), "accent": Color("#f5dca4"), "radius": 240.0, "dmg_mult": 1.28, "desc": "Erupt an emerald-gold dome of the Dead Men summoning 6 homing spectral blades."},
 		"heavy": {"id": "isildur_heavy", "name": "Sovereign War-Rupture", "archetype": "leap_slam", "style_tag": "SPECTRAL EXECUTE SLAM", "shout": "NÚMENOR STRIKES!", "color": Color("#62f2b0"), "accent": Color("#fbbf24"), "radius": 200.0, "dmg_mult": 1.34, "desc": "Leap in a spectral flash and shatter the ground with emerald fissures executing wounded foes."},
+	},
+	"elrond": {
+		"swords": {"id": "elrond_swords", "name": "Wrath of Vilya & Bruinen", "archetype": "magic_dome", "style_tag": "MYTHIC TIDAL STORM & LIGHTNING", "shout": "WATERS OF BRUINEN!", "color": Color("#60a5fa"), "accent": Color("#fde047"), "radius": 275.0, "dmg_mult": 1.46, "desc": "Summon the raging Flood of Bruinen and Vilya's storm-lightning, chilling foes, launching 8 tidal blades & restoring +18 HP!"},
+		"bows": {"id": "elrond_bows", "name": "Vilya Tempest Shaft", "archetype": "charged_super_bow", "style_tag": "STORM-AIR BEAM", "shout": "BY VILYA!", "color": Color("#60a5fa"), "accent": Color("#fde047"), "radius": 880.0, "dmg_mult": 2.25, "desc": "Channel the Ring of Air into a freezing tempest beam."},
+		"magic": {"id": "elrond_magic", "name": "Sanctuary of Imladris", "archetype": "magic_dome", "style_tag": "TIDAL SANCTUARY NOVA", "shout": "LIGHT OF IMLADRIS!", "color": Color("#60a5fa"), "accent": Color("#fde047"), "radius": 275.0, "dmg_mult": 1.46, "desc": "Unleash a radiant Bruinen tempest dome restoring vitality and shattering foes."},
+		"heavy": {"id": "elrond_heavy", "name": "Hadhafang Sovereign Arc", "archetype": "wide_sword_sweep", "style_tag": "RIVENDELL TEMPEST", "shout": "FOR IMLADRIS!", "color": Color("#60a5fa"), "accent": Color("#fde047"), "radius": 220.0, "dmg_mult": 1.40, "desc": "Cleave in a roaring storm of Elven steel and air."},
+	},
+	"radagast": {
+		"magic": {"id": "radagast_magic", "name": "Stampede of Rhosgobel", "archetype": "sky_barrage", "style_tag": "MYTHIC WOODLAND FLOCK & ROOTS", "shout": "BEASTS OF MIRKWOOD!", "color": Color("#86efac"), "accent": Color("#fde047"), "radius": 250.0, "dmg_mult": 1.42, "desc": "Unleash 6 woodland spirit strikes, root every shadow in Fangorn brambles, call a swooping hawk volley & heal +16 HP!"},
+		"swords": {"id": "radagast_swords", "name": "Bramble-Thorn Cyclone", "archetype": "wide_sword_sweep", "style_tag": "NATURE CYCLONE", "shout": "FANGORN AWAKE!", "color": Color("#86efac"), "accent": Color("#d97706"), "radius": 210.0, "dmg_mult": 1.35, "desc": "Whirl in living thorns rooting and blasting enemies."},
+		"bows": {"id": "radagast_bows", "name": "Flock of Greenwood", "archetype": "ranger_double_fan", "style_tag": "HAWK VOLLEY", "shout": "FLY, MY FRIENDS!", "color": Color("#86efac"), "accent": Color("#fde047"), "radius": 340.0, "dmg_mult": 1.0, "desc": "Loose a storm of woodland hawks."},
+		"heavy": {"id": "radagast_heavy", "name": "Oak-Heart Slam", "archetype": "leap_slam", "style_tag": "ROOT QUAKE", "shout": "EARTH & ROOT!", "color": Color("#86efac"), "accent": Color("#d97706"), "radius": 230.0, "dmg_mult": 1.38, "desc": "Crash down erupting ancient roots."},
 	},
 }
 
@@ -202,6 +274,15 @@ const WEAPON_SYNERGIES: Dictionary = {
 	"shield_sword": {"tag": "Gondorian Bulwark", "note": "Grants +16 immediate Shield on every Special!"},
 	"spear": {"tag": "Aeglos Lance", "note": "Also hurls a piercing starlight spear forward!"},
 	"hammer": {"tag": "Durin's Anvil", "note": "+22% Area Radius, +0.35s Stun & +20% Special DMG."},
+	"unique_narsil_reforged": {"tag": "Solar Flame of Elendil", "note": "Launches 8 radial golden solar blades & triple shockwave!"},
+	"unique_mirkwood_starbow": {"tag": "Twin Star-Piercer", "note": "Fires dual overlapping piercing silver star-beams!"},
+	"unique_khazad_twin_axes": {"tag": "Khazâd Twin-Cyclone", "note": "Unleashes twin counter-spinning axes + 5 molten fissures!"},
+	"unique_staff_secret_fire": {"tag": "Balrog-Bane Supernova", "note": "Calls down 5 sky-lightning pillars inside an expanded dome!"},
+	"unique_tower_guard_blade": {"tag": "Minas Tirith Phalanx", "note": "Grants +32 Shield, +35% Fury & stuns all nearby foes!"},
+	"unique_nenya_star_scepter": {"tag": "Valinor Eclipse Nova", "note": "Deep-freezes foes, restores +16 HP & scatters 8 frost prisms!"},
+	"mythic_narsil_king": {"tag": "Sovereign Ring-Severance", "note": "+60% Execute DMG & exploding emerald Oathbreaker echoes!"},
+	"mythic_hadhafang_vilya": {"tag": "Flood of Bruinen", "note": "Restores +18 HP, deep-chills all foes & calls 8 tidal blades!"},
+	"mythic_rhosgobel_staff": {"tag": "Stampede of Rhosgobel", "note": "Roots all foes 2.2s, calls 6 swooping hawks & heals +16 HP!"},
 }
 
 # Mirror of Galadriel — 6 Balanced Skill Categories (Staggered Progressively Across All 4 Act Bosses!)
@@ -254,8 +335,136 @@ const BOSS_CATALOG: Array[Dictionary] = [
 	{"id": "boromir", "act": "Act I", "realm": "Mines of Moria & Amon Hen", "title": "Corrupted Boromir (Amon Hen)", "desc": "Ensnared by the Ring's temptation, Boromir hunts Frodo & Sam across Amon Hen! Protect both Hobbits at all costs.", "rewards": "Unlocks Boromir, Blade & Shield, Battle-Axe + Mirror Tier 1 (Area Reach, Swift Focus, Chamber Sustain & Fellowship Resolve)!"},
 	{"id": "nazgul", "act": "Act II", "realm": "Weathertop (Amon Sûl)", "title": "The Nazgûl (Weathertop)", "desc": "Manifests up to 3 identical Ringwraiths with separate life bars — only ONE is real!", "rewards": "Unlocks Twin Blades, War-Spear + Mirror Tier 2 (Shattering Shockwave, Overcharged Shatter, Cadence & Elven Magic Arrows)!"},
 	{"id": "saruman", "act": "Act III", "realm": "Ring of Isengard (Orthanc)", "title": "Saruman the White (Isengard)", "desc": "Raises immune Orthanc barriers, summons Uruk-hai, and unleashes Storm Frenzy.", "rewards": "Unlocks Gandalf, Greatbow, Explosive Bow, War Sabre, Wizard Staff + Mirror Tier 3 (Super Arrows, Siege Bolts & Late Finisher Skills)!"},
-	{"id": "sauron", "act": "Act IV", "realm": "Mordor (Mount Doom)", "title": "Sauron, The Dark Lord (Mordor)", "desc": "Wields the Great Mace, Lidless Eye, and slips on THE ONE RING to turn invisible!", "rewards": "Unlocks Galadriel, Isildur, Narsil Greatsword, Star-Glass, War-Hammer, The One Ring & Volley Quiver (Extra Arrows)!"},
+	{"id": "sauron", "act": "Act IV", "realm": "Mordor (Mount Doom)", "title": "Sauron, The Dark Lord (Mordor)", "desc": "Wields the Great Mace, Lidless Eye, and slips on THE ONE RING to turn invisible!", "rewards": "Unlocks Galadriel, Narsil Greatsword, Star-Glass, War-Hammer, The One Ring & Volley Quiver (Extra Arrows)!"},
 ]
+
+# ==============================================================================
+# 100% COMPLETION SHRINE — 18 CARVED ELVISH SCRIPT RUNESTONES (ACHIEVEMENTS)
+# ==============================================================================
+const ACHIEVEMENTS: Array[Dictionary] = [
+	# 1. Individual Core Hero Victories (6)
+	{"id": "ach_hero_aragorn", "category": "heroes", "elvish": "ELENDIL • ARAN GONDOR", "name": "Return of the King", "desc": "Complete a full run and vanquish Sauron with Aragorn.", "kind": "hero_clear", "target_id": "aragorn", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+	{"id": "ach_hero_legolas", "category": "heroes", "elvish": "LASGALEN • THRANDUILION", "name": "Prince of Greenwood", "desc": "Complete a full run and vanquish Sauron with Legolas.", "kind": "hero_clear", "target_id": "legolas", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+	{"id": "ach_hero_gimli", "category": "heroes", "elvish": "KHAZAD • BARUK KHAZAD", "name": "Lord of the Glittering Caves", "desc": "Complete a full run and vanquish Sauron with Gimli.", "kind": "hero_clear", "target_id": "gimli", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+	{"id": "ach_hero_boromir", "category": "heroes", "elvish": "MINAS TIRITH • BOROMIR", "name": "Redemption of Gondor", "desc": "Complete a full run and vanquish Sauron with Boromir.", "kind": "hero_clear", "target_id": "boromir", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+	{"id": "ach_hero_gandalf", "category": "heroes", "elvish": "MITHRANDIR • NARYA", "name": "Servant of the Secret Fire", "desc": "Complete a full run and vanquish Sauron with Gandalf.", "kind": "hero_clear", "target_id": "gandalf", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+	{"id": "ach_hero_galadriel", "category": "heroes", "elvish": "ALATARIEL • LOTHLORIEN", "name": "Queen of the Golden Wood", "desc": "Complete a full run and vanquish Sauron with Galadriel.", "kind": "hero_clear", "target_id": "galadriel", "hidden_until": "", "reward_text": "Counts toward Masters of the Fellowship (1/6)"},
+
+	# 2. Core Meta Mastery Achievements (3)
+	{"id": "ach_all_heroes", "category": "mastery", "elvish": "MELLON • GWADOR EN-FELLOWSHIP", "name": "Masters of the Fellowship", "desc": "Complete a full run with all 6 Core Heroes (Aragorn, Legolas, Gimli, Boromir, Gandalf & Galadriel).", "kind": "all_core_heroes", "target_id": "", "hidden_until": "", "reward_text": "UNLOCKS 3 MYTHIC HEROES: Isildur, Lord Elrond & Radagast!"},
+	{"id": "ach_all_weapons", "category": "weapons", "elvish": "MEGION • CELEBRIMBOR", "name": "Armory of the Elder Days", "desc": "Complete a full run with all 14 Standard Weapons (regardless of which Hero wields them).", "kind": "all_standard_weapons", "target_id": "", "hidden_until": "", "reward_text": "UNLOCKS 6 UNIQUE CHARACTER-EXCLUSIVE WEAPONS!"},
+	{"id": "ach_all_mirror_max", "category": "mastery", "elvish": "GALADHRIM • SILMARIL", "name": "Light of Eärendil Perfected", "desc": "Purchase every Mirror of Galadriel upgrade at Maximum Rank for all 6 Core Heroes.", "kind": "all_mirror_max", "target_id": "", "hidden_until": "", "reward_text": "Crown Seal of Rivendell Mastery"},
+
+	# 3. HIDDEN Unique Character-Exclusive Weapon Victories (6 — Revealed once 'Armory of the Elder Days' is unlocked!)
+	{"id": "ach_unique_narsil", "category": "secret", "elvish": "NARSIL • ANAR OR-ISIL", "name": "Flame of the West Reforged", "desc": "Vanquish Sauron wielding Aragorn's unique Old Sword of Isildur (Narsil).", "kind": "weapon_clear", "target_id": "unique_narsil_reforged", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+	{"id": "ach_unique_starbow", "category": "secret", "elvish": "BELTHRONDING • ELENATH", "name": "Star-Bow of the First Age", "desc": "Vanquish Sauron wielding Legolas's unique Belthronding Star-Bow.", "kind": "weapon_clear", "target_id": "unique_mirkwood_starbow", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+	{"id": "ach_unique_twin_axes", "category": "secret", "elvish": "DURIN • KHAZAD-DUM", "name": "Heir of Durin's Twin Blades", "desc": "Vanquish Sauron wielding Gimli's unique Twin Axes of Durin's Folk.", "kind": "weapon_clear", "target_id": "unique_khazad_twin_axes", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+	{"id": "ach_unique_staff", "category": "secret", "elvish": "ANOR • OLORIN ISTARI", "name": "Bearer of the Secret Fire", "desc": "Vanquish Sauron wielding Gandalf's unique Staff of the Secret Fire.", "kind": "weapon_clear", "target_id": "unique_staff_secret_fire", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+	{"id": "ach_unique_horn_blade", "category": "secret", "elvish": "ROMEN • WHITE TOWER", "name": "Horn-Blade of Minas Tirith", "desc": "Vanquish Sauron wielding Boromir's unique Horn-Blade of the White Tower.", "kind": "weapon_clear", "target_id": "unique_tower_guard_blade", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+	{"id": "ach_unique_scepter", "category": "secret", "elvish": "NENYA • VALINOR", "name": "Scepter of the Star-Glass", "desc": "Vanquish Sauron wielding Galadriel's unique Scepter of Nenya & Eärendil.", "kind": "weapon_clear", "target_id": "unique_nenya_star_scepter", "hidden_until": "ach_all_weapons", "reward_text": "Unique Weapon Runestone Illuminated"},
+
+	# 4. HIDDEN Mythic Hero Victories (3 — Revealed once 'Masters of the Fellowship' is unlocked!)
+	{"id": "ach_mythic_isildur", "category": "secret", "elvish": "ISILDUR • ARAN ARNOR", "name": "Bane of the Dark Tower", "desc": "Vanquish Sauron as the Mythic Hero Isildur.", "kind": "hero_clear", "target_id": "isildur", "hidden_until": "ach_all_heroes", "reward_text": "Mythic Hero Runestone Illuminated"},
+	{"id": "ach_mythic_elrond", "category": "secret", "elvish": "ELROND • PEREDHEL IMLADRIS", "name": "Master of the Last Homely House", "desc": "Vanquish Sauron as the Mythic Hero Lord Elrond.", "kind": "hero_clear", "target_id": "elrond", "hidden_until": "ach_all_heroes", "reward_text": "Mythic Hero Runestone Illuminated"},
+	{"id": "ach_mythic_radagast", "category": "secret", "elvish": "AIWENDIL • RHOSGOBEL", "name": "Guardian of Greenwood", "desc": "Vanquish Sauron as the Mythic Hero Radagast the Brown.", "kind": "hero_clear", "target_id": "radagast", "hidden_until": "ach_all_heroes", "reward_text": "Mythic Hero Runestone Illuminated"},
+]
+
+
+func get_core_heroes() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for h in HEROES:
+		if not bool(h.get("is_mythic", false)):
+			out.append(h)
+	return out
+
+
+func get_mythic_heroes() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for h in HEROES:
+		if bool(h.get("is_mythic", false)):
+			out.append(h)
+	return out
+
+
+func get_standard_weapons() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for w in WEAPONS:
+		if not bool(w.get("is_unique", false)) and not bool(w.get("is_mythic_embedded", false)):
+			out.append(w)
+	return out
+
+
+func get_unique_weapons() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for w in WEAPONS:
+		if bool(w.get("is_unique", false)):
+			out.append(w)
+	return out
+
+
+func is_hero_mythic(hero_id: String) -> bool:
+	return bool(get_hero(hero_id).get("is_mythic", false))
+
+
+func is_weapon_unique(weapon_id: String) -> bool:
+	return bool(get_weapon(weapon_id).get("is_unique", false))
+
+
+func is_weapon_embedded(weapon_id: String) -> bool:
+	return bool(get_weapon(weapon_id).get("is_mythic_embedded", false))
+
+
+func can_hero_equip_weapon(hero_id: String, weapon_id: String) -> Dictionary:
+	var h := get_hero(hero_id)
+	var w := get_weapon(weapon_id)
+	if bool(h.get("is_mythic", false)):
+		var emb := String(h.get("embedded_weapon_id", ""))
+		if weapon_id != emb:
+			return {"ok": false, "reason": "%s's Mythic Armament (%s) is permanently embedded and cannot be swapped." % [h["name"], String(get_weapon(emb)["short_name"])]}
+		return {"ok": true, "reason": ""}
+	if bool(w.get("is_mythic_embedded", false)):
+		var owner_h := get_hero(String(w.get("exclusive_hero_id", "")))
+		return {"ok": false, "reason": "Embedded Mythic Armament exclusive to %s." % String(owner_h["name"])}
+	if bool(w.get("is_unique", false)):
+		var excl := String(w.get("exclusive_hero_id", ""))
+		if excl != hero_id:
+			var owner_h := get_hero(excl)
+			return {"ok": false, "reason": "Unique Relic exclusive to %s! Switch to %s at the Fellowship Council to wield it." % [String(owner_h["name"]), String(owner_h["name"])]}
+	return {"ok": true, "reason": ""}
+
+
+func get_achievement(ach_id: String) -> Dictionary:
+	for a in ACHIEVEMENTS:
+		if String(a["id"]) == ach_id:
+			return a
+	return {}
+
+
+func is_achievement_visible(ach: Dictionary, unlocked_list: Array) -> bool:
+	var req := String(ach.get("hidden_until", ""))
+	if req.is_empty():
+		return true
+	return req in unlocked_list
+
+
+func get_completion_summary(save: Dictionary) -> Dictionary:
+	var unlocked: Array = save.get("unlocked_achievements", [])
+	var total := ACHIEVEMENTS.size()
+	var count := 0
+	var hidden_remaining := 0
+	for a in ACHIEVEMENTS:
+		var is_u: bool = String(a["id"]) in unlocked
+		if is_u:
+			count += 1
+		elif not is_achievement_visible(a, unlocked):
+			hidden_remaining += 1
+	var pct := int(round((float(count) / float(maxi(1, total))) * 100.0))
+	return {
+		"unlocked_count": count,
+		"total_count": total,
+		"percent": pct,
+		"hidden_remaining": hidden_remaining,
+	}
 
 
 func get_hero(hero_id: String) -> Dictionary:

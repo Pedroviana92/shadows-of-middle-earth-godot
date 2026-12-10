@@ -1088,6 +1088,17 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 
 	root.add_child(_make_vitals_strip())
 
+	if run_ref != null:
+		var umode_b: String = run_ref.get_upgrade_mode()
+		if umode_b == "mythic_hero":
+			var mb := UITheme.make_label("* MYTHIC HERO — Innate Perfection: Only Middle-earth [Q] Cast Power Upgrades Apply!", 12, Color("#62f2b0"))
+			mb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			root.add_child(mb)
+		elif umode_b == "unique_weapon":
+			var ub := UITheme.make_label("* UNIQUE RELIC WEAPON — Weapon Cannot Be Upgraded: Only Non-Weapon Blessings Offered!", 12, Color("#fde047"))
+			ub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			root.add_child(ub)
+
 	var scrolls_row := HBoxContainer.new()
 	scrolls_row.add_theme_constant_override("separation", 16)
 	scrolls_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1332,25 +1343,33 @@ func open_hobbit_modal(hobbit: Dictionary) -> void:
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(cards)
 
+	var umode_h: String = run_ref.get_upgrade_mode() if run_ref != null else "normal"
 	for offer in hobbit.get("offers", []):
+		var allowed_h: bool = RunCatalog.is_hobbit_offer_allowed(String(offer["id"]), umode_h)
 		var card := PanelContainer.new()
 		card.custom_minimum_size = Vector2(265.0, 240.0)
-		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.07, 0.13, 0.11, 0.96), hcol, 2, 10))
+		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.07, 0.13, 0.11, 0.96) if allowed_h else Color(0.06, 0.06, 0.09, 0.85), hcol if allowed_h else Color("#64748b"), 2, 10))
 		cards.add_child(card)
 		var cv := VBoxContainer.new()
 		cv.add_theme_constant_override("separation", 8)
 		card.add_child(cv)
-		cv.add_child(UITheme.make_label(String(offer["tag"]), 11, hcol))
-		cv.add_child(UITheme.make_label(String(offer["name"]), 16, UITheme.COL_GOLD_BRIGHT))
-		var d := UITheme.make_label(String(offer["desc"]), 12, UITheme.COL_TEXT)
+		cv.add_child(UITheme.make_label(String(offer["tag"]), 11, hcol if allowed_h else Color("#94a3b8")))
+		cv.add_child(UITheme.make_label(String(offer["name"]), 16, UITheme.COL_GOLD_BRIGHT if allowed_h else Color("#94a3b8")))
+		var d := UITheme.make_label(String(offer["desc"]), 12, UITheme.COL_TEXT if allowed_h else Color("#64748b"))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cv.add_child(d)
 		var sp := Control.new()
 		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		cv.add_child(sp)
-		var btn := UITheme.make_button("Accept Free Aid", true, hcol)
+		var btn_label := "Accept Free Aid" if allowed_h else ("Cast/Heal Only" if umode_h == "mythic_hero" else "Weapon Locked")
+		var btn := UITheme.make_button(btn_label, allowed_h, hcol if allowed_h else Color("#64748b"))
+		btn.modulate = Color.WHITE if allowed_h else Color(0.65, 0.68, 0.75, 0.80)
 		var captured_offer: Dictionary = offer
 		btn.pressed.connect(func():
+			if not allowed_h:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				_on_toast("Restricted: %s!" % ("Mythic Heroes only accept Cast & Restoration aid" if umode_h == "mythic_hero" else "Unique Relic Weapons cannot be upgraded"), Color("#f87171"))
+				return
 			_clear_modal()
 			if run_ref != null:
 				run_ref.apply_hobbit_offer(captured_offer)
@@ -1377,10 +1396,12 @@ func open_shop_modal(act_idx: int) -> void:
 	list.add_theme_constant_override("separation", 8)
 	root.add_child(list)
 
+	var umode_s: String = run_ref.get_upgrade_mode() if run_ref != null else "normal"
 	for item in RunCatalog.SHIRE_SHOP_ITEMS:
+		var allowed_s: bool = RunCatalog.is_shop_item_allowed(String(item["id"]), umode_s)
 		var cost := RunCatalog.get_shop_item_cost(item, act_idx)
 		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.16, 0.95), Color("#f7a959", 0.55), 1, 8))
+		row.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.16, 0.95) if allowed_s else Color(0.05, 0.06, 0.09, 0.82), Color("#f7a959", 0.55) if allowed_s else Color("#475569", 0.5), 1, 8))
 		list.add_child(row)
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
@@ -1389,17 +1410,22 @@ func open_shop_modal(act_idx: int) -> void:
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(info)
-		info.add_child(UITheme.make_label("%s   [%s]" % [String(item["name"]), String(item["tag"])], 14, UITheme.COL_GOLD_BRIGHT))
-		var d := UITheme.make_label(String(item["desc"]), 12, UITheme.COL_TEXT)
+		info.add_child(UITheme.make_label("%s   [%s]" % [String(item["name"]), String(item["tag"])], 14, UITheme.COL_GOLD_BRIGHT if allowed_s else Color("#94a3b8")))
+		var d := UITheme.make_label(String(item["desc"]), 12, UITheme.COL_TEXT if allowed_s else Color("#64748b"))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.add_child(d)
 
-		var can_buy: bool = run_ref != null and int(run_ref.gold) >= cost
-		var buy_btn := UITheme.make_button(("Buy — %dg" % cost) if can_buy else ("Need %dg more" % [cost - (run_ref.gold if run_ref != null else 0)]), can_buy, UITheme.COL_GOLD if can_buy else Color("#64748b"))
+		var can_buy: bool = allowed_s and run_ref != null and int(run_ref.gold) >= cost
+		var b_lbl := ("Buy — %dg" % cost) if can_buy else (("Locked (%s)" % ("Mythic" if umode_s == "mythic_hero" else "Unique")) if not allowed_s else ("Need %dg more" % [cost - (run_ref.gold if run_ref != null else 0)]))
+		var buy_btn := UITheme.make_button(b_lbl, can_buy, UITheme.COL_GOLD if can_buy else Color("#64748b"))
 		buy_btn.custom_minimum_size = Vector2(155.0, 38.0)
 		buy_btn.modulate = Color.WHITE if can_buy else Color(0.68, 0.72, 0.80, 0.85)
 		var captured_item: Dictionary = item
 		buy_btn.pressed.connect(func():
+			if not allowed_s:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				_on_toast("Restricted: %s!" % ("Mythic Heroes only buy Lembas & Mithril" if umode_s == "mythic_hero" else "Unique Relic Weapons cannot buy weapon upgrades"), Color("#f87171"))
+				return
 			if not can_buy:
 				AudioManager.play_sfx("hit", 0.05, -10.0)
 				_on_toast("Not enough Gold! Need %dg more." % [cost - (run_ref.gold if run_ref != null else 0)], Color("#f87171"))

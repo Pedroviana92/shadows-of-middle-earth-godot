@@ -157,23 +157,23 @@ static func make_pixel_sprite(file_name: String, region: Rect2, scale_val: Vecto
 
 static func weapon_id_to_sheet(weapon_id: String) -> String:
 	match weapon_id:
-		"bow", "greatbow", "fire_shortbow":
+		"bow", "greatbow", "fire_shortbow", "unique_mirkwood_starbow":
 			return "bow"
-		"axe":
+		"axe", "unique_khazad_twin_axes":
 			return "axe"
 		"hammer":
 			return "hammer"
 		"spear":
 			return "spear"
-		"wand", "starlight", "staff_sword":
+		"wand", "starlight", "staff_sword", "unique_staff_secret_fire", "unique_nenya_star_scepter", "mythic_rhosgobel_staff":
 			return "staff"
-		"greatsword":
+		"greatsword", "unique_narsil_reforged", "mythic_narsil_king":
 			return "greatsword"
-		"sabre":
+		"sabre", "scimitar", "mythic_hadhafang_vilya":
 			return "sabre"
 		"twin_daggers":
 			return "daggers"
-		"shield_sword":
+		"shield_sword", "unique_tower_guard_blade":
 			return "shield_sword"
 		_:
 			return "sword"

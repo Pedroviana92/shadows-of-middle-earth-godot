@@ -21,20 +21,47 @@ var onboarding_box: VBoxContainer
 var toast_box: VBoxContainer
 var active_weapon_group: String = "all"
 var active_mirror_category: String = "movement"
+var active_achievement_tab: String = "all"
 var active_modal: String = ""
+
+# Rivendell Achievement Unlock Celebration Animation (Elvish Runestone Banner!)
+class AchGlowRays extends Control:
+	var accent: Color = Color("#fde047")
+	var phase: float = 0.0
+	func _draw() -> void:
+		var c := size * 0.5
+		for i in range(12):
+			var a := phase * 0.9 + float(i) * TAU / 12.0
+			var len_r := 180.0 + sin(phase * 3.0 + float(i)) * 18.0
+			draw_line(c, c + Vector2(cos(a), sin(a)) * len_r, Color(accent.r, accent.g, accent.b, 0.24), 4.0, true)
+		draw_circle(c, 58.0, Color(accent.r, accent.g, accent.b, 0.18))
+
+var ach_banner_wrap: Control
+var ach_banner_glow: AchGlowRays
+var ach_banner_panel: PanelContainer
+var ach_banner_elvish: Label
+var ach_banner_title: Label
+var ach_banner_desc: Label
+var ach_banner_reward: Label
+var ach_queue: Array[Dictionary] = []
+var ach_timer: float = 0.0
+var ach_max_timer: float = 4.2
 
 
 func _ready() -> void:
 	layer = 30
 	_build_hud()
 	_build_modal_shell()
+	_build_achievement_banner()
 	GameEvents.input_scheme_changed.connect(func(_s): refresh_hud())
 	GameEvents.save_updated.connect(func(_s): refresh_hud())
 	GameEvents.loadout_changed.connect(func(_h, _w): refresh_hud())
 	GameEvents.toast_requested.connect(show_toast)
 	GameEvents.ui_cancel_requested.connect(_on_ui_cancel_requested)
 	GameEvents.ui_tab_step_requested.connect(_on_ui_tab_step_requested)
+	GameEvents.achievements_unlocked.connect(_on_achievements_unlocked)
 	refresh_hud()
+	call_deferred("_check_pending_achievements")
 
 
 func _build_hud() -> void:
@@ -76,7 +103,7 @@ func _build_hud() -> void:
 	tr.anchor_left = 1.0
 	tr.anchor_right = 1.0
 	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tr.offset_left = -520
+	tr.offset_left = -610
 	tr.offset_right = -14
 	tr.offset_top = 12
 	tr.add_theme_constant_override("separation", 6)
@@ -112,7 +139,7 @@ func _build_hud() -> void:
 
 	for st_btn in [
 		["[+] Council", "heroes"], ["/ Armory", "weapons"], ["* Mirror", "mirror"],
-		["(O) Ring", "one_ring"], [" Codex", "codex"], ["-> Embark", "embark"],
+		["* Feats", "achievements"], ["(O) Ring", "one_ring"], [" Codex", "codex"], ["-> Embark", "embark"],
 	]:
 		var nb := Button.new()
 		nb.text = st_btn[0]
@@ -221,7 +248,22 @@ func _on_mute_pressed() -> void:
 	show_toast("Audio muted" if m else "Audio enabled", Color("#7dd3fc"))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if ach_timer > 0.0 and ach_banner_wrap != null:
+		ach_timer -= delta
+		var el: float = ach_max_timer - ach_timer
+		var a_in: float = clampf(el / 0.35, 0.0, 1.0)
+		var a_out: float = clampf(ach_timer / 0.45, 0.0, 1.0)
+		ach_banner_wrap.modulate.a = minf(a_in, a_out)
+		if ach_banner_panel != null:
+			var sc_a := lerpf(0.86, 1.0, minf(1.0, el / 0.30))
+			ach_banner_panel.scale = Vector2(sc_a, sc_a)
+		if ach_banner_glow != null:
+			ach_banner_glow.phase = el
+			ach_banner_glow.queue_redraw()
+		if ach_timer <= 0.0:
+			ach_banner_wrap.visible = false
+			_play_next_achievement_banner()
 	if hub_ref != null and not modal_backdrop.visible:
 		if not hub_ref.nearest_station.is_empty():
 			var st: Dictionary = hub_ref.nearest_station
@@ -256,6 +298,15 @@ func _input(event: InputEvent) -> void:
 				return
 			elif event.is_action_pressed("ui_tab_prev"):
 				_cycle_mirror_category(-1)
+				get_viewport().set_input_as_handled()
+				return
+		elif active_modal == "achievements":
+			if event.is_action_pressed("ui_tab_next"):
+				_cycle_achievement_tab(1)
+				get_viewport().set_input_as_handled()
+				return
+			elif event.is_action_pressed("ui_tab_prev"):
+				_cycle_achievement_tab(-1)
 				get_viewport().set_input_as_handled()
 				return
 	elif visible and event.is_action_pressed("pause"):
@@ -387,6 +438,8 @@ func _on_ui_tab_step_requested(step: int) -> void:
 		_cycle_weapon_group(step)
 	elif active_modal == "mirror":
 		_cycle_mirror_category(step)
+	elif active_modal == "achievements":
+		_cycle_achievement_tab(step)
 
 
 func _open_modal_base(modal_id: String, eyebrow_txt: String, title_txt: String) -> void:
@@ -450,6 +503,8 @@ func open_station_modal(station_id: String) -> void:
 		open_one_ring_modal()
 	elif station_id == "codex":
 		open_codex_modal()
+	elif station_id == "achievements":
+		open_achievements_modal()
 	elif station_id == "controls":
 		open_controls_modal()
 	elif station_id == "embark":
@@ -490,12 +545,12 @@ func open_heroes_modal() -> void:
 	split.add_theme_constant_override("separation", 14)
 	modal_content.add_child(split)
 
-	# LEFT: Compact 2-column Hero Selector Grid (fits all 7 heroes cleanly with ZERO scroll!)
+	# LEFT: Compact 3-column Hero Selector Grid (fits all 6 Core + 3 Mythic Heroes cleanly with ZERO scroll!)
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.custom_minimum_size = Vector2(540, 0)
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.columns = 3
+	grid.custom_minimum_size = Vector2(560, 0)
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
 	split.add_child(grid)
 
 	# RIGHT: Secondary Hover Inspector Tab!
@@ -532,27 +587,34 @@ func open_heroes_modal() -> void:
 	var sel_weapon := DataRegistry.get_weapon(String(save["selected_weapon_id"]))
 	var show_hero_info := func(h_dict: Dictionary) -> void:
 		var is_u: bool = h_dict["id"] in unlocked
-		var spec := DataRegistry.get_hero_weapon_special(String(h_dict["id"]), String(sel_weapon["id"]))
+		var is_m: bool = bool(h_dict.get("is_mythic", false))
+		var eff_wid := String(h_dict.get("embedded_weapon_id", sel_weapon["id"])) if is_m else String(sel_weapon["id"])
+		var eff_w := DataRegistry.get_weapon(eff_wid)
+		var spec := DataRegistry.get_hero_weapon_special(String(h_dict["id"]), eff_wid)
 		detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.05, 0.065, 0.11, 0.96), h_dict["color"], 10, 14))
 		if ResourceLoader.exists(String(h_dict["sprite"])):
 			d_port.texture = load(String(h_dict["sprite"]))
 		d_port.modulate = Color.WHITE if is_u else Color(0.35, 0.35, 0.4, 0.9)
-		d_head.text = "%s\n%s\n%s" % [h_dict["name"], h_dict["title"], "[OK] UNLOCKED" if is_u else "[LOCKED] Vanquish Bosses to Unlock"]
-		d_body.text = "* Passive — %s\n%s\n\nBase Vitals: HP %d  |  Speed %d  |  Crit %d%%  |  Armor %d%%\n\n* %s × %s Signature Special:\n%s [%s]\n%s" % [
-			h_dict["passive_name"], h_dict["passive_desc"],
+		var badge_h := ("[MYTHIC • UNLOCKED]" if is_m else "[OK] UNLOCKED") if is_u else ("[LOCKED] " + String(h_dict.get("unlock_hint", "Vanquish Bosses to Unlock")))
+		d_head.text = "%s\n%s\n%s" % [h_dict["name"], h_dict["title"], badge_h]
+		var extra_note := ("\n* EMBEDDED MYTHIC WEAPON: %s (Cannot equip other weapons; no Mirror upgrades needed; only [Q] Cast upgrades during runs!)" % String(eff_w["name"])) if is_m else ""
+		d_body.text = "* Passive — %s\n%s%s\n\nBase Vitals: HP %d  |  Speed %d  |  Crit %d%%  |  Armor %d%%\n\n* %s × %s Signature Special:\n%s [%s]\n%s" % [
+			h_dict["passive_name"], h_dict["passive_desc"], extra_note,
 			int(h_dict["max_hp"]), int(h_dict["move_speed"]), int(float(h_dict["crit_chance"]) * 100.0), int(float(h_dict["armor"]) * 100.0),
-			h_dict["name"], sel_weapon["short_name"], spec["name"], spec["style_tag"], spec["desc"]
+			h_dict["name"], eff_w["short_name"], spec["name"], spec["style_tag"], spec["desc"]
 		]
 
 	for h in DataRegistry.HEROES:
 		var is_u: bool = h["id"] in unlocked
+		var is_m: bool = bool(h.get("is_mythic", false))
 		var is_sel: bool = String(h["id"]) == String(save["selected_hero_id"])
 		var h_cap: Dictionary = h
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(262, 102)
-		btn.text = "%s%s\n%s\n%s" % [h["name"], " [*]" if is_sel else "", h["title"].split("•")[0].strip_edges(), ("HP %d • SPD %d" % [int(h["max_hp"]), int(h["move_speed"])]) if is_u else "[LOCKED] Boss Unlock"]
-		btn.add_theme_font_size_override("font_size", 12)
-		UITheme.style_button(btn, is_sel, Color("#fde047") if is_sel else (h["color"] if is_u else Color("#7f1d1d")))
+		btn.custom_minimum_size = Vector2(180, 96)
+		var sub_tag := ("HP %d • MYTHIC" % int(h["max_hp"])) if (is_u and is_m) else (("HP %d • SPD %d" % [int(h["max_hp"]), int(h["move_speed"])]) if is_u else ("[MYTHIC LOCKED]" if is_m else "[LOCKED] Boss"))
+		btn.text = "%s%s\n%s\n%s" % [h["name"], " [*]" if is_sel else "", h["title"].split("•")[0].strip_edges(), sub_tag]
+		btn.add_theme_font_size_override("font_size", 11)
+		UITheme.style_button(btn, is_sel, Color("#fde047") if is_sel else (h["color"] if is_u else (Color("#c084fc", 0.55) if is_m else Color("#7f1d1d"))))
 		btn.modulate = Color.WHITE if is_u else Color(0.66, 0.68, 0.75, 0.80)
 		btn.mouse_entered.connect(func(): show_hero_info.call(h_cap))
 		btn.focus_entered.connect(func(): show_hero_info.call(h_cap))
@@ -563,6 +625,14 @@ func open_heroes_modal() -> void:
 				show_toast("%s is locked — %s" % [h_cap["name"], String(h_cap.get("unlock_hint", "Defeat Act Boss"))], Color("#f87171"))
 				return
 			save["selected_hero_id"] = h_cap["id"]
+			if bool(h_cap.get("is_mythic", false)):
+				save["selected_weapon_id"] = String(h_cap.get("embedded_weapon_id", "mythic_narsil_king"))
+				save["onboarding"]["picked_weapon"] = true
+			else:
+				var eq_chk := DataRegistry.can_hero_equip_weapon(String(h_cap["id"]), String(save.get("selected_weapon_id", "sword")))
+				if not bool(eq_chk.get("ok", true)):
+					var def_w := String(h_cap.get("default_weapon_id", "sword"))
+					save["selected_weapon_id"] = def_w if (def_w in save.get("unlocked_weapons", [])) else "sword"
 			save["onboarding"]["picked_hero"] = true
 			SaveManager.persist()
 			AudioManager.play_sfx("ui_click")
@@ -692,19 +762,25 @@ func open_weapons_modal() -> void:
 	var sc_map := InputDeviceManager.get_scheme()
 	var show_weapon_info := func(w_dict: Dictionary) -> void:
 		var is_u: bool = w_dict["id"] in unlocked
+		var eq_res := DataRegistry.can_hero_equip_weapon(String(hero["id"]), String(w_dict["id"]))
 		var aff := DataRegistry.get_weapon_affinity(hero, String(w_dict["id"]))
 		var spec := DataRegistry.get_hero_weapon_special(String(hero["id"]), String(w_dict["id"]))
 		var syn: Dictionary = spec.get("synergy", {})
 		var dmg_m: float = float(aff.get("dmg_mult", 1.0))
 		var spd_m: float = float(aff.get("spd_mult", 1.0))
 		var crit_b: float = float(aff.get("crit_bonus", 0.0))
-		detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.045, 0.055, 0.095, 0.96), Color("#f87171") if String(aff["tier"]) == "mismatch" else spec["color"], 10, 12))
+		var is_uniq: bool = bool(w_dict.get("is_unique", false))
+		detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.045, 0.055, 0.095, 0.96), Color("#fde047") if is_uniq else (Color("#f87171") if String(aff["tier"]) == "mismatch" else spec["color"]), 10, 12))
 		d_title.text = "%s %s  (%s)" % [w_dict["icon"], w_dict["name"], w_dict["category"]]
-		d_aff.text = String(aff["label"])
-		d_aff.add_theme_color_override("font_color", aff["color"])
-		d_lock.visible = (not is_u) or (String(aff["tier"]) == "mismatch")
+		d_aff.text = ("* UNIQUE RELIC — NON-UPGRADEABLE" if is_uniq else String(aff["label"]))
+		d_aff.add_theme_color_override("font_color", Color("#fde047") if is_uniq else aff["color"])
+		d_lock.visible = (not is_u) or (not bool(eq_res["ok"])) or (String(aff["tier"]) == "mismatch") or is_uniq
 		if not is_u:
 			d_lock.text = "[LOCKED] %s" % String(w_dict.get("unlock_hint", "Defeat Act Boss to unlock"))
+		elif not bool(eq_res["ok"]):
+			d_lock.text = "[EXCLUSIVE] %s" % String(eq_res["reason"])
+		elif is_uniq:
+			d_lock.text = "* ETERNAL RELIC: Extreme bespoke moveset! Cannot be upgraded during runs (only non-weapon blessings allowed)."
 		elif String(aff["tier"]) == "mismatch":
 			d_lock.text = "! AFFINITY WARNING: %s (Still usable, but much weaker for %s!)" % [String(aff.get("note", "")), hero["name"]]
 		chip_atk.text = "%d  (×%.2f SPD)" % [int(round(float(w_dict["attack_dmg"]) * dmg_m)), float(w_dict["attack_spd"]) * spd_m]
@@ -726,26 +802,41 @@ func open_weapons_modal() -> void:
 		]
 		kit_cast_l.text = "Cast Power (%s) — Equippable Middle-earth Powers: Discover Summons (Mountain Troll, Great Eagles, Oathbreakers) & Istari Spells in Chambers & Mini-Boss drops!" % sc_map["cast"]
 
+	var hero_is_mythic: bool = bool(hero.get("is_mythic", false))
 	var selected_w_btn: Button = null
 	for w in DataRegistry.WEAPONS:
-		if active_weapon_group != "all" and w["group"] != active_weapon_group:
-			continue
+		var is_emb: bool = bool(w.get("is_mythic_embedded", false))
+		var is_uniq_w: bool = bool(w.get("is_unique", false))
+		if hero_is_mythic:
+			if String(w["id"]) != String(hero.get("embedded_weapon_id", "")):
+				continue
+		else:
+			if is_emb:
+				continue
+			if active_weapon_group == "unique":
+				if not is_uniq_w:
+					continue
+			elif active_weapon_group != "all" and w["group"] != active_weapon_group:
+				continue
 		var is_u: bool = w["id"] in unlocked
+		var eq_res := DataRegistry.can_hero_equip_weapon(String(hero["id"]), String(w["id"]))
+		var can_equip: bool = is_u and bool(eq_res["ok"])
 		var is_sel: bool = String(w["id"]) == String(save["selected_weapon_id"])
 		var aff := DataRegistry.get_weapon_affinity(hero, w["id"])
 		var aff_short := String(aff.get("short", "Standard"))
 		var w_cap: Dictionary = w
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(148, 62)
-		btn.text = "%s %s%s\n%s" % [w["icon"], w["short_name"], " [OK]" if is_sel else "", aff_short if is_u else "[LOCKED]"]
-		btn.add_theme_font_size_override("font_size", 10.5)
-		UITheme.style_button(btn, is_sel, aff["color"] if is_u else Color("#64748b", 0.45))
-		btn.modulate = Color.WHITE if is_u else Color(0.62, 0.65, 0.72, 0.75)
+		btn.custom_minimum_size = Vector2(148, 58)
+		var tag_line := "* UNIQUE" if (is_uniq_w and can_equip) else (("[ONLY %s]" % String(DataRegistry.get_hero(String(w.get("exclusive_hero_id", "")))["name"]).to_upper()) if (is_uniq_w and is_u and not can_equip) else (aff_short if is_u else "[LOCKED]"))
+		btn.text = "%s %s%s\n%s" % [w["icon"], w["short_name"], " [OK]" if is_sel else "", tag_line]
+		btn.add_theme_font_size_override("font_size", 10.0)
+		UITheme.style_button(btn, is_sel, Color("#fde047") if (is_uniq_w and can_equip) else (aff["color"] if can_equip else Color("#64748b", 0.45)))
+		btn.modulate = Color.WHITE if can_equip else Color(0.62, 0.65, 0.72, 0.75)
 		btn.mouse_entered.connect(func(): show_weapon_info.call(w_cap))
 		btn.focus_entered.connect(func(): show_weapon_info.call(w_cap))
 		btn.pressed.connect(func():
 			show_weapon_info.call(w_cap)
-			if is_u:
+			if can_equip:
 				save["selected_weapon_id"] = w_cap["id"]
 				save["onboarding"]["picked_weapon"] = true
 				SaveManager.persist()
@@ -754,6 +845,7 @@ func open_weapons_modal() -> void:
 				open_weapons_modal()
 			else:
 				AudioManager.play_sfx("hit", 0.05, -10.0)
+				show_toast(String(eq_res["reason"]) if (is_u and not bool(eq_res["ok"])) else String(w_cap.get("unlock_hint", "Locked weapon")), Color("#f87171"))
 		)
 		grid.add_child(btn)
 		if is_sel:
@@ -854,15 +946,16 @@ func open_mirror_modal() -> void:
 	bv.add_theme_constant_override("separation", 2)
 	bh.add_child(bv)
 
+	var hero_is_mythic: bool = bool(hero.get("is_mythic", false))
 	var bt_row := HBoxContainer.new()
 	bv.add_child(bt_row)
-	var b_ttl := UITheme.make_tolkien_label("%s — %s%s" % [hero["name"], String(active_cat_def["label"]), "" if hero_unlocked else "  [LOCKED HERO]"], 14.5, Color("#fef08a"), false)
+	var b_ttl := UITheme.make_tolkien_label("%s — %s%s" % [hero["name"], String(active_cat_def["label"]), "  [MYTHIC • NO SHRINE UPGRADES NEEDED]" if hero_is_mythic else ("" if hero_unlocked else "  [LOCKED HERO]")], 14.5, Color("#62f2b0") if hero_is_mythic else Color("#fef08a"), false)
 	b_ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_row.add_child(b_ttl)
-	bt_row.add_child(UITheme.make_label("Total Ranks: %d / %d" % [int(totals["total_ranks"]), int(totals["max_ranks"])], 11, Color("#7dd3fc")))
+	bt_row.add_child(UITheme.make_label("Innate Perfection" if hero_is_mythic else ("Total Ranks: %d / %d" % [int(totals["total_ranks"]), int(totals["max_ranks"])]), 11, Color("#62f2b0") if hero_is_mythic else Color("#7dd3fc")))
 
 	var act_cat_gate := DataRegistry.get_boss_gate_info(String(active_cat_def.get("requires_boss", "")))
-	var cat_sub_txt := String(active_cat_def["desc"]) if cat_is_open else "[LOCKED] Defeat %s to begin unlocking upgrades in this discipline! You can still use base attacks in combat." % String(act_cat_gate["full"])
+	var cat_sub_txt := ("Mythic Secret Heroes enter battle at peak sovereign mastery with embedded weapons & skills — they need no Mirror of Galadriel upgrades!" if hero_is_mythic else (String(active_cat_def["desc"]) if cat_is_open else "[LOCKED] Defeat %s to begin unlocking upgrades in this discipline! You can still use base attacks in combat." % String(act_cat_gate["full"])))
 	var b_sub := UITheme.make_label(cat_sub_txt, 11, Color("#fca5a5") if not cat_is_open else Color("#cbd5e1"))
 	b_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bv.add_child(b_sub)
@@ -885,7 +978,7 @@ func open_mirror_modal() -> void:
 		var maxed: bool = bd["maxed"]
 		var cost: int = bd["cost"]
 		var skill_unlocked: bool = DataRegistry.is_mirror_skill_unlocked(sk)
-		var can_buy := (hero_unlocked and skill_unlocked and not maxed and int(save["mithril"]) >= cost)
+		var can_buy := (hero_unlocked and not hero_is_mythic and skill_unlocked and not maxed and int(save["mithril"]) >= cost)
 
 		var base_border := Color("#fde047") if maxed else (Color("#f87171", 0.55) if not skill_unlocked else (Color("#7dd3fc") if r > 0 else Color("#475569", 0.7)))
 		var card := PanelContainer.new()
@@ -946,7 +1039,9 @@ func open_mirror_modal() -> void:
 		vb.add_child(sp)
 
 		var btn_txt := ""
-		if not hero_unlocked:
+		if hero_is_mythic:
+			btn_txt = "[MYTHIC • INNATE PERFECTION]"
+		elif not hero_unlocked:
 			btn_txt = "[LOCKED HERO]"
 		elif not skill_unlocked:
 			btn_txt = "[LOCKED] DEFEAT %s" % String(sk_gate["short"]).to_upper()
@@ -972,6 +1067,10 @@ func open_mirror_modal() -> void:
 				card.add_theme_stylebox_override("panel", card_normal_sb)
 		)
 		buy_btn.pressed.connect(func():
+			if hero_is_mythic:
+				AudioManager.play_sfx("ui_click", 0.05, -10.0)
+				show_toast("%s is a Mythic Hero and needs no Shrine upgrades!" % hero["name"], Color("#62f2b0"))
+				return
 			if not hero_unlocked:
 				AudioManager.play_sfx("hit", 0.05, -10.0)
 				show_toast("Unlock %s first by defeating Act Bosses!" % hero["name"], Color("#f87171"))
@@ -990,6 +1089,7 @@ func open_mirror_modal() -> void:
 				return
 			save["mithril"] = int(save["mithril"]) - cost
 			SaveManager.set_hero_skill_rank(hero["id"], String(sk_cap["id"]), r + 1)
+			SaveManager.evaluate_achievements()
 			AudioManager.play_sfx("boon")
 			open_mirror_modal()
 		)
@@ -1001,6 +1101,7 @@ func open_mirror_modal() -> void:
 		first_skill_btn.call_deferred("grab_focus")
 	else:
 		UITheme.focus_first_button(modal_content)
+
 
 
 func open_one_ring_modal() -> void:
@@ -1071,6 +1172,7 @@ func open_prologue_modal() -> void:
 	l.text = "Three thousand years after Isildur cut the One Ring from the Dark Lord's hand, Sauron stirs once more behind the Black Gate of Mordor.\n\nYour Quest: From the sanctuary of Rivendell, embark across four perilous realms — Mines of Moria & Amon Hen, Weathertop, Isengard, and Mount Doom — to halt Sauron's return.\n\nBefore You Embark:\n  1. Walk West to the Fellowship Council to choose your Hero.\n  2. Walk East to the Armory to choose your Weapon and test your Hero × Weapon Signature Special on the Orc Training Dummy!\n  3. Walk North to the Gates of Rivendell to embark."
 	modal_content.add_child(l)
 	UITheme.focus_first_button(modal_content)
+
 
 
 func open_controls_modal() -> void:
@@ -1179,3 +1281,253 @@ func open_controls_modal() -> void:
 			cv.add_child(ll)
 
 	UITheme.focus_first_button(modal_content)
+
+
+# ==============================================================================
+# SHRINE OF COMPLETION — 100% ELVISH SCRIPT RUNESTONES (ACHIEVEMENTS)
+# ==============================================================================
+func _cycle_achievement_tab(step: int) -> void:
+	var tabs := ["all", "heroes", "weapons", "mastery", "secret"]
+	var idx := tabs.find(active_achievement_tab)
+	if idx < 0:
+		idx = 0
+	active_achievement_tab = tabs[(idx + step + tabs.size()) % tabs.size()]
+	AudioManager.play_sfx("ui_click")
+	open_achievements_modal()
+
+
+func open_achievements_modal() -> void:
+	var save := SaveManager.current_save
+	var unlocked: Array = save.get("unlocked_achievements", [])
+	var comp := DataRegistry.get_completion_summary(save)
+	var sc := InputDeviceManager.get_scheme()
+	_open_modal_base(
+		"achievements",
+		"RIVENDELL • SHRINE OF COMPLETION  (%s/%s Switch Tab • Carved Elvish Runestones)" % [sc["tab_prev"], sc["tab_next"]],
+		"Hall of Elvish Runestones — %d%% Complete (%d / %d Illuminated)" % [int(comp["percent"]), int(comp["unlocked_count"]), int(comp["total_count"])]
+	)
+
+	# Overall 100% Completion Progress Bar + Sealed Hidden Runestone Notice
+	var prog_box := PanelContainer.new()
+	prog_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.055, 0.10, 0.96), Color("#c084fc"), 1, 8, 10))
+	modal_content.add_child(prog_box)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 5)
+	prog_box.add_child(pv)
+
+	var p_hdr := HBoxContainer.new()
+	pv.add_child(p_hdr)
+	var p_lbl := UITheme.make_tolkien_label("MIDDLE-EARTH COMPLETION: %d%%" % int(comp["percent"]), 14, Color("#fde047"), false)
+	p_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_hdr.add_child(p_lbl)
+	var hid_cnt: int = int(comp["hidden_remaining"])
+	var hid_txt := ("%d Secret Runestones Sealed (Complete Mastery Goals to Reveal)" % hid_cnt) if hid_cnt > 0 else "All Secret Runestones Revealed!"
+	p_hdr.add_child(UITheme.make_label(hid_txt, 11, Color("#e9d5ff") if hid_cnt > 0 else Color("#86efac")))
+
+	var pbar := ProgressBar.new()
+	pbar.custom_minimum_size = Vector2(0.0, 14.0)
+	pbar.max_value = float(maxi(1, int(comp["total_count"])))
+	pbar.value = float(int(comp["unlocked_count"]))
+	pbar.show_percentage = false
+	var pfill := StyleBoxFlat.new()
+	pfill.bg_color = Color("#c084fc")
+	pfill.set_corner_radius_all(4)
+	pbar.add_theme_stylebox_override("fill", pfill)
+	pv.add_child(pbar)
+
+	# Category Filter Tabs
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	modal_content.add_child(tab_row)
+	for pair in [
+		["all", "All Runestones"],
+		["heroes", "Core Heroes (6)"],
+		["weapons", "Armory Mastery"],
+		["mastery", "Grand Mastery"],
+		["secret", "Secret Relics & Mythic"],
+	]:
+		var tid := String(pair[0])
+		var tb := Button.new()
+		tb.text = String(pair[1])
+		tb.add_theme_font_size_override("font_size", 11)
+		UITheme.style_button(tb, active_achievement_tab == tid, Color("#c084fc") if active_achievement_tab == tid else Color("#64748b"))
+		tb.pressed.connect(func():
+			active_achievement_tab = tid
+			AudioManager.play_sfx("ui_click")
+			open_achievements_modal()
+		)
+		tab_row.add_child(tb)
+
+	# 3-Column Carved Elvish Runestone Grid (Hidden Achievements stay 100% hidden until prerequisite unlocked!)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	modal_content.add_child(grid)
+
+	var shown_any := false
+	for ach in DataRegistry.ACHIEVEMENTS:
+		if not DataRegistry.is_achievement_visible(ach, unlocked):
+			continue
+		if active_achievement_tab != "all" and String(ach.get("category", "")) != active_achievement_tab:
+			continue
+		shown_any = true
+		var is_done: bool = String(ach["id"]) in unlocked
+		var prog := SaveManager.get_achievement_progress(ach)
+		var is_sec: bool = not String(ach.get("hidden_until", "")).is_empty()
+
+		# Sculpted Carved Elvish Stone Slab Styling!
+		var stone_bg := Color(0.11, 0.10, 0.17, 0.98) if is_done else Color(0.065, 0.072, 0.10, 0.94)
+		var stone_border := Color("#fde047") if (is_done and not is_sec) else (Color("#62f2b0") if (is_done and is_sec) else Color("#475569"))
+		var stone := PanelContainer.new()
+		stone.custom_minimum_size = Vector2(340, 152)
+		stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ssb := UITheme.make_panel_style(stone_bg, stone_border, 2 if is_done else 1, 10, 10)
+		stone.add_theme_stylebox_override("panel", ssb)
+		grid.add_child(stone)
+
+		var sv := VBoxContainer.new()
+		sv.add_theme_constant_override("separation", 4)
+		stone.add_child(sv)
+
+		# Carved Elvish Script Inscription Row
+		var top_r := HBoxContainer.new()
+		sv.add_child(top_r)
+		var elv := UITheme.make_tolkien_label("~ %s ~" % String(ach.get("elvish", "ELENATH")), 9.5, Color("#fde047") if is_done else Color("#94a3b8", 0.72), true)
+		elv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_r.add_child(elv)
+		var seal := UITheme.make_label("[ILLUMINATED]" if is_done else String(prog["text"]), 9.5, Color("#4ade80") if is_done else Color("#7dd3fc"))
+		top_r.add_child(seal)
+
+		# Achievement Title
+		var nm := UITheme.make_tolkien_label(String(ach["name"]), 14.5, Color("#fef08a") if is_done else Color("#e2e8f0"), false)
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sv.add_child(nm)
+
+		# Stone Divider
+		var div := ColorRect.new()
+		div.custom_minimum_size = Vector2(0.0, 1.5)
+		div.color = Color(stone_border.r, stone_border.g, stone_border.b, 0.45)
+		sv.add_child(div)
+
+		var ds := UITheme.make_label(String(ach["desc"]), 10.5, Color("#cbd5e1") if is_done else Color("#94a3b8"))
+		ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sv.add_child(ds)
+
+		var sp_s := Control.new()
+		sp_s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sv.add_child(sp_s)
+
+		var rew := UITheme.make_label("* %s" % String(ach.get("reward_text", "")), 10, Color("#fde047") if is_done else Color("#c084fc"))
+		rew.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sv.add_child(rew)
+
+	if not shown_any:
+		var empty_l := UITheme.make_label("No Secret Runestones revealed yet! Complete 'Masters of the Fellowship' (all 6 Core Heroes) or 'Armory of the Elder Days' (all 14 Standard Weapons) to reveal the hidden Elvish Runestones.", 13, Color("#c084fc"))
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		modal_content.add_child(empty_l)
+
+	UITheme.focus_first_button(modal_content)
+
+
+# ==============================================================================
+# RIVENDELL ACHIEVEMENT UNLOCK CELEBRATION ANIMATION (ELVISH RUNESTONE BANNER)
+# ==============================================================================
+func _build_achievement_banner() -> void:
+	ach_banner_wrap = Control.new()
+	ach_banner_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	ach_banner_wrap.offset_left = -310.0
+	ach_banner_wrap.offset_right = 310.0
+	ach_banner_wrap.offset_top = 86.0
+	ach_banner_wrap.offset_bottom = 256.0
+	ach_banner_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ach_banner_wrap.visible = false
+	hud_root.add_child(ach_banner_wrap)
+
+	ach_banner_glow = AchGlowRays.new()
+	ach_banner_glow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ach_banner_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ach_banner_wrap.add_child(ach_banner_glow)
+
+	ach_banner_panel = PanelContainer.new()
+	ach_banner_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ach_banner_panel.pivot_offset = Vector2(310.0, 85.0)
+	ach_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ach_banner_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.075, 0.065, 0.135, 0.97), Color("#fde047"), 3, 12, 14))
+	ach_banner_wrap.add_child(ach_banner_panel)
+
+	var av := VBoxContainer.new()
+	av.alignment = BoxContainer.ALIGNMENT_CENTER
+	av.add_theme_constant_override("separation", 4)
+	ach_banner_panel.add_child(av)
+
+	ach_banner_elvish = UITheme.make_tolkien_label("* ELVISH RUNESTONE ILLUMINATED *", 11.5, Color("#c084fc"), true)
+	ach_banner_elvish.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	av.add_child(ach_banner_elvish)
+
+	ach_banner_title = UITheme.make_tolkien_label("ACHIEVEMENT UNLOCKED", 22, Color("#fef08a"), true)
+	ach_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	av.add_child(ach_banner_title)
+
+	ach_banner_desc = UITheme.make_label("", 12, Color("#e2e8f0"))
+	ach_banner_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ach_banner_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	av.add_child(ach_banner_desc)
+
+	ach_banner_reward = UITheme.make_label("", 12.5, Color("#fde047"))
+	ach_banner_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ach_banner_reward.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	av.add_child(ach_banner_reward)
+
+
+func _check_pending_achievements() -> void:
+	var pending_ids := SaveManager.pop_pending_achievement_popups()
+	for aid in pending_ids:
+		var ach := DataRegistry.get_achievement(aid)
+		if not ach.is_empty():
+			ach_queue.append(ach)
+	if ach_timer <= 0.0 and not ach_queue.is_empty():
+		_play_next_achievement_banner()
+
+
+func _on_achievements_unlocked(newly_unlocked: Array) -> void:
+	# If unlocked directly inside Rivendell (e.g. maxing Mirror), consume pending queue and animate immediately!
+	var pending_ids := SaveManager.pop_pending_achievement_popups()
+	var seen: Dictionary = {}
+	for aid in pending_ids:
+		seen[aid] = true
+		var ach := DataRegistry.get_achievement(aid)
+		if not ach.is_empty():
+			ach_queue.append(ach)
+	for item in newly_unlocked:
+		var iid := String(item.get("id", ""))
+		if not iid.is_empty() and not seen.has(iid):
+			ach_queue.append(item)
+	if ach_timer <= 0.0 and not ach_queue.is_empty():
+		_play_next_achievement_banner()
+
+
+func _play_next_achievement_banner() -> void:
+	if ach_queue.is_empty() or ach_banner_wrap == null:
+		return
+	var ach: Dictionary = ach_queue.pop_front()
+	var is_major: bool = String(ach.get("id", "")) in ["ach_all_heroes", "ach_all_weapons", "ach_all_mirror_max"]
+	var accent := Color("#fde047") if is_major else Color("#c084fc")
+	ach_banner_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.065, 0.145, 0.97), accent, 3, 12, 14))
+	ach_banner_glow.accent = accent
+	ach_banner_glow.phase = 0.0
+	ach_banner_elvish.text = "* ACHIEVEMENT UNLOCKED  •  ~ %s ~ *" % String(ach.get("elvish", "ELENATH"))
+	ach_banner_elvish.add_theme_color_override("font_color", accent)
+	ach_banner_title.text = String(ach.get("name", "Runestone Illuminated"))
+	ach_banner_desc.text = String(ach.get("desc", ""))
+	ach_banner_reward.text = "UNLOCKED: %s" % String(ach.get("reward_text", "Elvish Runestone Illuminated"))
+	ach_max_timer = 4.6 if is_major else 3.8
+	ach_timer = ach_max_timer
+	ach_banner_wrap.modulate.a = 1.0
+	ach_banner_wrap.visible = true
+	AudioManager.play_sfx("victory", 0.04, -4.0)
+	if hub_ref != null and hub_ref.vfx_layer != null and hub_ref.hero != null:
+		hub_ref.vfx_layer.spawn_shockwave(hub_ref.hero.global_position, 185.0, accent, 0.55, 7.0)
+		hub_ref.vfx_layer.spawn_burst(hub_ref.hero.global_position, Color("#fde047"), 28, 220.0, 4.5, 0.6)

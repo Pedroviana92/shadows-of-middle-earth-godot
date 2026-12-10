@@ -73,7 +73,13 @@ func create_default_save(slot_id: int = 1) -> Dictionary:
 			"galadriel": {},
 			"boromir": {},
 			"isildur": {},
+			"elrond": {},
+			"radagast": {},
 		},
+		"completed_heroes": [],
+		"completed_weapons": [],
+		"unlocked_achievements": [],
+		"pending_achievement_popups": [],
 		"encountered": {
 			"bosses": [],
 			"enemies": [],
@@ -216,3 +222,140 @@ func record_encounter(category: String, id: String) -> bool:
 	arr.append(id)
 	persist()
 	return true
+
+
+func evaluate_achievements(victory_hero_id: String = "", victory_weapon_id: String = "") -> Array[Dictionary]:
+	var comp_h: Array = current_save.get("completed_heroes", [])
+	var comp_w: Array = current_save.get("completed_weapons", [])
+	var unlocked_a: Array = current_save.get("unlocked_achievements", [])
+	var pending_q: Array = current_save.get("pending_achievement_popups", [])
+	var unlocked_h: Array = current_save.get("unlocked_heroes", [])
+	var unlocked_w: Array = current_save.get("unlocked_weapons", [])
+
+	var dirty := false
+	if not victory_hero_id.is_empty() and not (victory_hero_id in comp_h):
+		comp_h.append(victory_hero_id)
+		dirty = true
+	if not victory_weapon_id.is_empty() and not (victory_weapon_id in comp_w):
+		comp_w.append(victory_weapon_id)
+		dirty = true
+
+	var newly_unlocked: Array[Dictionary] = []
+	for ach in DataRegistry.ACHIEVEMENTS:
+		var aid := String(ach["id"])
+		if aid in unlocked_a:
+			continue
+		var kind := String(ach.get("kind", ""))
+		var tid := String(ach.get("target_id", ""))
+		var met := false
+		match kind:
+			"hero_clear":
+				met = (tid in comp_h)
+			"weapon_clear":
+				met = (tid in comp_w)
+			"all_core_heroes":
+				met = true
+				for ch in DataRegistry.get_core_heroes():
+					if not (String(ch["id"]) in comp_h):
+						met = false
+						break
+			"all_standard_weapons":
+				met = true
+				for sw in DataRegistry.get_standard_weapons():
+					if not (String(sw["id"]) in comp_w):
+						met = false
+						break
+			"all_mirror_max":
+				met = true
+				for ch in DataRegistry.get_core_heroes():
+					var ch_id := String(ch["id"])
+					for sk in DataRegistry.MIRROR_TREE_SKILLS:
+						if get_hero_skill_rank(ch_id, String(sk["id"])) < int(sk["max_rank"]):
+							met = false
+							break
+					if not met:
+						break
+		if met:
+			unlocked_a.append(aid)
+			if not (aid in pending_q):
+				pending_q.append(aid)
+			newly_unlocked.append(ach)
+			dirty = true
+			# Apply Special Unlocks tied to Mastery Achievements!
+			if aid == "ach_all_heroes":
+				for mh in DataRegistry.get_mythic_heroes():
+					var mhid := String(mh["id"])
+					if not (mhid in unlocked_h):
+						unlocked_h.append(mhid)
+					var emb := String(mh.get("embedded_weapon_id", ""))
+					if not emb.is_empty() and not (emb in unlocked_w):
+						unlocked_w.append(emb)
+			elif aid == "ach_all_weapons":
+				for uw in DataRegistry.get_unique_weapons():
+					var uwid := String(uw["id"])
+					if not (uwid in unlocked_w):
+						unlocked_w.append(uwid)
+
+	if dirty:
+		current_save["completed_heroes"] = comp_h
+		current_save["completed_weapons"] = comp_w
+		current_save["unlocked_achievements"] = unlocked_a
+		current_save["pending_achievement_popups"] = pending_q
+		current_save["unlocked_heroes"] = unlocked_h
+		current_save["unlocked_weapons"] = unlocked_w
+		persist()
+
+	if not newly_unlocked.is_empty():
+		GameEvents.achievements_unlocked.emit(newly_unlocked)
+	return newly_unlocked
+
+
+func pop_pending_achievement_popups() -> Array[String]:
+	var q: Array = current_save.get("pending_achievement_popups", [])
+	var out: Array[String] = []
+	for aid in q:
+		out.append(String(aid))
+	if not out.is_empty():
+		current_save["pending_achievement_popups"] = []
+		persist()
+	return out
+
+
+func get_achievement_progress(ach: Dictionary) -> Dictionary:
+	var comp_h: Array = current_save.get("completed_heroes", [])
+	var comp_w: Array = current_save.get("completed_weapons", [])
+	var kind := String(ach.get("kind", ""))
+	var tid := String(ach.get("target_id", ""))
+	match kind:
+		"hero_clear":
+			var d := 1 if (tid in comp_h) else 0
+			return {"current": d, "target": 1, "text": "%d / 1 Victory" % d}
+		"weapon_clear":
+			var d := 1 if (tid in comp_w) else 0
+			return {"current": d, "target": 1, "text": "%d / 1 Victory" % d}
+		"all_core_heroes":
+			var core := DataRegistry.get_core_heroes()
+			var done := 0
+			for ch in core:
+				if String(ch["id"]) in comp_h:
+					done += 1
+			return {"current": done, "target": core.size(), "text": "%d / %d Core Heroes" % [done, core.size()]}
+		"all_standard_weapons":
+			var stds := DataRegistry.get_standard_weapons()
+			var done := 0
+			for sw in stds:
+				if String(sw["id"]) in comp_w:
+					done += 1
+			return {"current": done, "target": stds.size(), "text": "%d / %d Weapons" % [done, stds.size()]}
+		"all_mirror_max":
+			var core := DataRegistry.get_core_heroes()
+			var total_r := 0
+			var cur_r := 0
+			for ch in core:
+				var ch_id := String(ch["id"])
+				for sk in DataRegistry.MIRROR_TREE_SKILLS:
+					var mr := int(sk["max_rank"])
+					total_r += mr
+					cur_r += mini(mr, get_hero_skill_rank(ch_id, String(sk["id"])))
+			return {"current": cur_r, "target": total_r, "text": "%d / %d Mirror Ranks" % [cur_r, total_r]}
+	return {"current": 0, "target": 1, "text": "0 / 1"}

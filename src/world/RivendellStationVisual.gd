@@ -54,6 +54,8 @@ func _draw() -> void:
 		_draw_one_ring_plinth()
 	elif station_id == "codex":
 		_draw_elrond_lectern()
+	elif station_id == "achievements":
+		_draw_completion_runestones()
 	elif station_id == "embark":
 		_draw_northern_gates()
 
@@ -192,3 +194,48 @@ func _draw_northern_gates() -> void:
 		var a := anim_t * 2.6 + float(i) * TAU / 3.0
 		draw_arc(portal_c, 34.0 - float(i) * 7.0, a, a + 2.1, 20, Color("#fde047") if i % 2 == 0 else Color("#86efac"), 3.2, true)
 	draw_circle(portal_c, 9.0 + sin(anim_t * 5.0) * 2.0, Color("#fffbeb", 0.85))
+
+
+func _draw_completion_runestones() -> void:
+	# Carved Elvish Sanctuary Dais + 3 Standing Glowing Runestone Monoliths!
+	draw_set_transform(Vector2(0, 6), 0.0, Vector2(1.0, 0.58))
+	draw_circle(Vector2.ZERO, 48.0, Color("#241f35"))
+	draw_arc(Vector2.ZERO, 48.0, 0.0, TAU, 36, Color("#c084fc"), 3.0, true)
+	draw_arc(Vector2.ZERO, 34.0, 0.0, TAU, 32, Color("#fde047", 0.55), 1.8, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	var stones: Array[Array] = [
+		[-28.0, -48.0, 18.0, 52.0, Color("#7dd3fc")],
+		[0.0, -68.0, 24.0, 72.0, Color("#fde047")],
+		[28.0, -48.0, 18.0, 52.0, Color("#c084fc")],
+	]
+	for st in stones:
+		var sx: float = float(st[0])
+		var sy: float = float(st[1])
+		var sw: float = float(st[2])
+		var sh: float = float(st[3])
+		var scol: Color = st[4]
+		var poly := PackedVector2Array([
+			Vector2(sx - sw * 0.5, sy + sh),
+			Vector2(sx + sw * 0.5, sy + sh),
+			Vector2(sx + sw * 0.42, sy + 8.0),
+			Vector2(sx, sy),
+			Vector2(sx - sw * 0.42, sy + 8.0),
+		])
+		draw_colored_polygon(poly, Color("#2a2c3d"))
+		draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[4], poly[0]]), Color("#cbd5e1", 0.85), 2.0, true)
+		# Illuminated carved Elvish script runes pulsing down the monolith face!
+		var glow_a := 0.58 + sin(anim_t * 3.4 + sx * 0.1) * 0.35
+		for r in range(4):
+			var ry := sy + 16.0 + float(r) * (sh * 0.17)
+			draw_line(Vector2(sx - sw * 0.24, ry), Vector2(sx + sw * 0.24, ry), Color(scol.r, scol.g, scol.b, glow_a), 2.2, true)
+		draw_circle(Vector2(sx, sy + 10.0), 3.0, Color(scol.r, scol.g, scol.b, glow_a))
+
+	# Floating starlight runic motes ascending around the Elvish monoliths
+	for i in range(4):
+		var a := anim_t * 1.6 + float(i) * TAU * 0.25
+		var rise := fmod(anim_t * 20.0 + float(i) * 14.0, 48.0)
+		var mp := Vector2(cos(a) * 34.0, -10.0 - rise)
+		var ma := sin((rise / 48.0) * PI)
+		draw_circle(mp, 3.0 * ma, Color("#e9d5ff", ma))
+		draw_circle(mp, 1.4 * ma, Color.WHITE)

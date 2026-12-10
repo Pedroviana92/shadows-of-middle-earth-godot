@@ -104,7 +104,7 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"mithril": 42,
 		"gold": 80,
 		"quote": "“I SEE YOU... There is no life in the void. Only death!”",
-		"unlock_heroes": ["galadriel", "isildur"],
+		"unlock_heroes": ["galadriel"],
 		"unlock_weapons": ["greatsword", "starlight", "hammer"],
 		"unlock_one_ring": true,
 	},
@@ -594,7 +594,39 @@ static func roll_rarity(rarity_bonus: float = 0.0, act_index: int = 0) -> Dictio
 	return RARITIES[0]
 
 
-static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "", equipped_power: Dictionary = {}, act_index: int = 0) -> Dictionary:
+const WEAPON_MOD_KEYS: Array[String] = [
+	"attack_dmg_mult", "attack_speed_mult", "charge_dmg_mult", "charge_speed_mult",
+	"armor_shred", "crit_chance", "crit_mult", "burn_dps", "chill_sec",
+	"chain_lightning", "extra_proj", "boss_dmg_mult",
+]
+
+
+static func is_boon_weapon_related(boon: Dictionary) -> bool:
+	if String(boon.get("kind", "")) == "weapon_moveset":
+		return true
+	for eff in boon.get("effects", []):
+		if String(eff.get("key", "")) in WEAPON_MOD_KEYS:
+			return true
+	return false
+
+
+static func is_hobbit_offer_allowed(offer_id: String, upgrade_mode: String) -> bool:
+	if upgrade_mode == "mythic_hero":
+		return offer_id in ["phial_galadriel", "lembas_feast", "erebor_purse"]
+	if upgrade_mode == "unique_weapon":
+		return not (offer_id in ["sting_warning", "shire_salt"])
+	return true
+
+
+static func is_shop_item_allowed(item_id: String, upgrade_mode: String) -> bool:
+	if upgrade_mode == "mythic_hero":
+		return item_id in ["shop_lembas", "shop_mithril"]
+	if upgrade_mode == "unique_weapon":
+		return item_id in ["shop_lembas", "shop_mithril"]
+	return true
+
+
+static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "", equipped_power: Dictionary = {}, act_index: int = 0, upgrade_mode: String = "normal") -> Dictionary:
 	var giver: Dictionary = BOON_GIVERS[randi() % BOON_GIVERS.size()]
 	if not force_giver_id.is_empty():
 		for g in BOON_GIVERS:
@@ -611,75 +643,124 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 		if not ex.is_empty():
 			active_exclusives[ex] = String(ab["name"])
 
-	var pool: Array[Dictionary] = []
-	for b in CORE_BOONS:
-		var cur_r: int = int(owned_ranks.get(String(b["id"]), 0))
-		if cur_r < int(b.get("max_rank", 3)):
-			pool.append(b)
-
-	# Mix in Act-appropriate Weapon Movesets & Special Evolutions (so late-game multi-shot/cataclysm powers unlock progressively!)
-	var grp_movesets: Array = WEAPON_MOVESETS.get(weapon_group, WEAPON_MOVESETS["swords"])
-	for m in grp_movesets:
-		if int(owned_ranks.get(String(m["id"]), 0)) == 0 and int(m.get("min_act", 0)) <= act_index:
-			pool.append(m)
-	for sp in SPECIAL_EVOLUTIONS:
-		if int(owned_ranks.get(String(sp["id"]), 0)) == 0 and int(sp.get("min_act", 1)) <= act_index:
-			pool.append(sp)
-
-	pool.shuffle()
-	# Prioritize 1 giver-aligned boon + 1 special/moveset chance + 1 general boon
 	var picked: Array[Dictionary] = []
 	var picked_ids: Dictionary = {}
 
-	# 1) Try to pick at least 1 giver-aligned boon
-	for item in pool:
-		if String(item.get("giver", "")) == String(giver["id"]) and not picked_ids.has(String(item["id"])):
-			picked.append(item)
-			picked_ids[String(item["id"])] = true
-			break
+	# MYTHIC HERO MODE: Can ONLY upgrade Cast Powers [Q] & Cast-specific boons during runs!
+	if upgrade_mode == "mythic_hero":
+		# 1) Offer upgrade to currently equipped Cast Power (if below Lv.3) or a new Middle-earth Cast Power
+		var cast_used_ids: Dictionary = {}
+		if not equipped_power.is_empty() and int(equipped_power.get("rank", 1)) < 3:
+			var cur_pdef: Dictionary = get_cast_power(String(equipped_power.get("id", "")))
+			var cur_pr: int = int(equipped_power.get("rank", 1))
+			cast_used_ids[String(cur_pdef["id"])] = true
+			picked.append({
+				"id": "cast_power_" + String(cur_pdef["id"]), "kind": "cast_power", "cast_power_id": String(cur_pdef["id"]),
+				"giver": String(cur_pdef.get("giver", giver["id"])), "name": String(cur_pdef["name"]),
+				"slot": "Middle-earth Cast Power (Q)", "exclusive": "cast_power", "max_rank": 3, "effects": [],
+				"desc": String(cur_pdef["desc"]), "power_def": cur_pdef, "power_cur_rank": cur_pr, "power_next_rank": cur_pr + 1, "power_replaces": "",
+			})
+			picked_ids["cast_power_" + String(cur_pdef["id"])] = true
+		# 2) Offer a Cast-only Valar Boon (Cast DMG / Cast Cooldown) if not maxed
+		for cb_id in ["varda_silmaril_cast", "elrond_council_wisdom"]:
+			if picked.size() >= 3:
+				break
+			for b in CORE_BOONS:
+				if String(b["id"]) == cb_id and int(owned_ranks.get(cb_id, 0)) < int(b.get("max_rank", 3)):
+					picked.append(b)
+					picked_ids[cb_id] = true
+					break
+		# 3) Fill remaining slots up to 3 with distinct Middle-earth Cast Powers!
+		var p_candidates: Array[Dictionary] = CAST_POWERS.duplicate()
+		p_candidates.shuffle()
+		for pc in p_candidates:
+			if picked.size() >= 3:
+				break
+			var pcid := String(pc["id"])
+			if cast_used_ids.has(pcid) or pcid == String(equipped_power.get("id", "")):
+				continue
+			cast_used_ids[pcid] = true
+			var pc_copy := pc.duplicate(true)
+			pc_copy["rank"] = 1
+			picked.append({
+				"id": "cast_power_" + pcid, "kind": "cast_power", "cast_power_id": pcid,
+				"giver": String(pc.get("giver", giver["id"])), "name": String(pc["name"]),
+				"slot": "Middle-earth Cast Power (Q)", "exclusive": "cast_power", "max_rank": 3, "effects": [],
+				"desc": String(pc["desc"]), "power_def": pc_copy, "power_cur_rank": 0, "power_next_rank": 1,
+				"power_replaces": String(equipped_power.get("name", "")) if not equipped_power.is_empty() else "",
+			})
+	else:
+		var pool: Array[Dictionary] = []
+		for b in CORE_BOONS:
+			if upgrade_mode == "unique_weapon" and is_boon_weapon_related(b):
+				continue
+			var cur_r: int = int(owned_ranks.get(String(b["id"]), 0))
+			if cur_r < int(b.get("max_rank", 3)):
+				pool.append(b)
 
-	# 2) Progressive chance to include a Special Evolution or Weapon Moveset (higher in Acts II-IV!)
-	var evo_chance: float = 0.35 if act_index == 0 else (0.62 if act_index == 1 else 0.78)
-	if picked.size() < 3 and randf() < evo_chance:
+		# Mix in Act-appropriate Weapon Movesets (NEVER for unique weapons!) & Special Evolutions!
+		if upgrade_mode != "unique_weapon":
+			var grp_movesets: Array = WEAPON_MOVESETS.get(weapon_group, WEAPON_MOVESETS["swords"])
+			for m in grp_movesets:
+				if int(owned_ranks.get(String(m["id"]), 0)) == 0 and int(m.get("min_act", 0)) <= act_index:
+					pool.append(m)
+		for sp in SPECIAL_EVOLUTIONS:
+			if upgrade_mode == "unique_weapon" and String(sp["id"]) == "spec_cataclysm":
+				continue
+			if int(owned_ranks.get(String(sp["id"]), 0)) == 0 and int(sp.get("min_act", 1)) <= act_index:
+				pool.append(sp)
+
+		pool.shuffle()
+
+		# 1) Try to pick at least 1 giver-aligned boon
 		for item in pool:
-			var k := String(item.get("kind", ""))
-			if (k == "special_evolution" or k == "weapon_moveset") and not picked_ids.has(String(item["id"])):
+			if String(item.get("giver", "")) == String(giver["id"]) and not picked_ids.has(String(item["id"])):
 				picked.append(item)
 				picked_ids[String(item["id"])] = true
 				break
 
-	# 2b) Chance to offer an Act-appropriate Middle-earth Cast Power Scroll (new power or upgrade!)
-	if picked.size() < 3 and randf() < (0.30 if act_index == 0 else 0.42):
-		var offer_upgrade: bool = (not equipped_power.is_empty()) and int(equipped_power.get("rank", 1)) < 3 and randf() < 0.45
-		var p_def: Dictionary = get_cast_power(String(equipped_power.get("id", ""))) if offer_upgrade else pick_random_cast_power(String(equipped_power.get("id", "")), act_index)
-		var cur_pr: int = int(equipped_power.get("rank", 1)) if offer_upgrade else 0
-		var next_pr: int = cur_pr + 1
-		var p_boon: Dictionary = {
-			"id": "cast_power_" + String(p_def["id"]),
-			"kind": "cast_power",
-			"cast_power_id": String(p_def["id"]),
-			"giver": String(p_def.get("giver", giver["id"])),
-			"name": String(p_def["name"]),
-			"slot": "Middle-earth Cast Power (Q)",
-			"exclusive": "cast_power",
-			"max_rank": 3,
-			"effects": [],
-			"desc": String(p_def["desc"]),
-			"power_def": p_def,
-			"power_cur_rank": cur_pr,
-			"power_next_rank": next_pr,
-			"power_replaces": String(equipped_power.get("name", "")) if (not offer_upgrade and not equipped_power.is_empty()) else "",
-		}
-		picked.append(p_boon)
-		picked_ids[String(p_boon["id"])] = true
+		# 2) Progressive chance to include a Special Evolution or Weapon Moveset (higher in Acts II-IV!)
+		var evo_chance: float = 0.35 if act_index == 0 else (0.62 if act_index == 1 else 0.78)
+		if picked.size() < 3 and randf() < evo_chance:
+			for item in pool:
+				var k := String(item.get("kind", ""))
+				if (k == "special_evolution" or k == "weapon_moveset") and not picked_ids.has(String(item["id"])):
+					picked.append(item)
+					picked_ids[String(item["id"])] = true
+					break
 
-	# 3) Fill remaining slots up to 3
-	for item in pool:
-		if picked.size() >= 3:
-			break
-		if not picked_ids.has(String(item["id"])):
-			picked.append(item)
-			picked_ids[String(item["id"])] = true
+		# 2b) Chance to offer an Act-appropriate Middle-earth Cast Power Scroll (new power or upgrade!)
+		if picked.size() < 3 and randf() < (0.30 if act_index == 0 else 0.42):
+			var offer_upgrade: bool = (not equipped_power.is_empty()) and int(equipped_power.get("rank", 1)) < 3 and randf() < 0.45
+			var p_def: Dictionary = get_cast_power(String(equipped_power.get("id", ""))) if offer_upgrade else pick_random_cast_power(String(equipped_power.get("id", "")), act_index)
+			var cur_pr: int = int(equipped_power.get("rank", 1)) if offer_upgrade else 0
+			var next_pr: int = cur_pr + 1
+			var p_boon: Dictionary = {
+				"id": "cast_power_" + String(p_def["id"]),
+				"kind": "cast_power",
+				"cast_power_id": String(p_def["id"]),
+				"giver": String(p_def.get("giver", giver["id"])),
+				"name": String(p_def["name"]),
+				"slot": "Middle-earth Cast Power (Q)",
+				"exclusive": "cast_power",
+				"max_rank": 3,
+				"effects": [],
+				"desc": String(p_def["desc"]),
+				"power_def": p_def,
+				"power_cur_rank": cur_pr,
+				"power_next_rank": next_pr,
+				"power_replaces": String(equipped_power.get("name", "")) if (not offer_upgrade and not equipped_power.is_empty()) else "",
+			}
+			picked.append(p_boon)
+			picked_ids[String(p_boon["id"])] = true
+
+		# 3) Fill remaining slots up to 3
+		for item in pool:
+			if picked.size() >= 3:
+				break
+			if not picked_ids.has(String(item["id"])):
+				picked.append(item)
+				picked_ids[String(item["id"])] = true
 
 	var choices: Array[Dictionary] = []
 	for raw in picked:

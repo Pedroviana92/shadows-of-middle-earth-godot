@@ -169,16 +169,47 @@ static func create_default_mods() -> Dictionary:
 
 func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}) -> void:
 	hero_data = DataRegistry.get_hero(hero_id)
-	weapon_data = DataRegistry.get_weapon(weapon_id)
-	affinity_data = DataRegistry.get_weapon_affinity(hero_data, weapon_id)
-	special_data = DataRegistry.get_hero_weapon_special(hero_id, weapon_id)
+	var is_mythic: bool = bool(hero_data.get("is_mythic", false))
+	var eff_weapon_id: String = String(hero_data.get("embedded_weapon_id", weapon_id)) if is_mythic else weapon_id
+	if not is_mythic:
+		var eq_check := DataRegistry.can_hero_equip_weapon(hero_id, eff_weapon_id)
+		if not bool(eq_check.get("ok", true)):
+			eff_weapon_id = String(hero_data.get("default_weapon_id", "sword"))
+	weapon_data = DataRegistry.get_weapon(eff_weapon_id)
+	affinity_data = DataRegistry.get_weapon_affinity(hero_data, eff_weapon_id)
+	special_data = DataRegistry.get_hero_weapon_special(hero_id, eff_weapon_id)
 	mods = run_mods if not run_mods.is_empty() else create_default_mods()
 
-	var totals := DataRegistry.get_hero_mirror_totals(hero_id)
-	max_hp = float(int(hero_data["max_hp"]) + int(totals["bonus_hp"]))
+	var is_non_upgradeable: bool = bool(weapon_data.get("no_weapon_upgrades", false))
+	if is_mythic:
+		# Mythic Heroes operate at innate perfection (no Mirror shrine upgrades needed!)
+		max_hp = float(int(hero_data["max_hp"]))
+		death_defiances = 1
+		if hero_id == "elrond":
+			mods["room_shield"] = maxf(float(mods.get("room_shield", 0.0)), 18.0)
+			mods["room_heal"] = maxf(float(mods.get("room_heal", 0.0)), 8.0)
+		elif hero_id == "isildur":
+			mods["room_shield"] = maxf(float(mods.get("room_shield", 0.0)), 14.0)
+		elif hero_id == "radagast":
+			mods["room_shield"] = maxf(float(mods.get("room_shield", 0.0)), 12.0)
+			mods["room_heal"] = maxf(float(mods.get("room_heal", 0.0)), 6.0)
+	else:
+		var totals := DataRegistry.get_hero_mirror_totals(hero_id)
+		max_hp = float(int(hero_data["max_hp"]) + int(totals["bonus_hp"]))
+		death_defiances = int(totals["extra_lives"])
+
+	if is_non_upgradeable:
+		# Keep Unique & Mythic Embedded weapons pure — ignore weapon-charge shrine overrides!
+		mods["bonus_projectiles"] = 0
+		mods["extra_proj"] = 0
+		mods["super_arrow_charges"] = 0
+		mods["super_bolt_radius"] = 0.0
+		mods["magic_arrow_dmg"] = 0.0
+		if eff_weapon_id == "unique_tower_guard_blade":
+			mods["damage_reduction"] = minf(0.45, float(mods.get("damage_reduction", 0.0)) + 0.18)
+
 	hp = max_hp
 	shield = float(mods.get("room_shield", 0.0))
-	death_defiances = int(totals["extra_lives"])
 	has_one_ring = bool(SaveManager.current_save.get("one_ring_unlocked", false) and SaveManager.current_save.get("equip_one_ring", false))
 
 	if anim_sprite != null:
@@ -188,7 +219,7 @@ func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}
 		anim_sprite.play("idle_down")
 		current_anim_name = "idle_down"
 	if weapon_sprite != null:
-		var wep_sheet := LPC.weapon_id_to_sheet(weapon_id)
+		var wep_sheet := LPC.weapon_id_to_sheet(eff_weapon_id)
 		weapon_sprite.sprite_frames = LPC.get_weapon_frames(wep_sheet)
 		LPC.sync_weapon_sprite(weapon_sprite, anim_sprite, current_anim_name)
 	aura_light.color = hero_data["color"]
@@ -606,6 +637,137 @@ func _perform_primary_attack() -> void:
 	var grp := String(weapon_data["group"])
 	var w_move := String(mods.get("weapon_moveset", ""))
 
+	if wid == "unique_mirkwood_starbow":
+		# Legolas Unique Eldar Star-Bow: Piercing 3-arrow Starlight Fan + Homing Moon-Arrow every 3rd draw!
+		AudioManager.play_sfx("bow", 0.08)
+		shot_counter += 1
+		for i in range(3):
+			var off := (float(i) - 1.0) * 0.13
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + off, "speed": 900.0, "damage": dmg * 0.56,
+					"color": col, "accent": Color.WHITE, "shape": "arrow", "pierce": 3, "radius": 12.0, "life": 1.1,
+					"hitstun": 0.18, "hitstop": 0.026, "knockback": 135.0, "poise_dmg": 30.0, "shake": 3.0,
+				})
+		if shot_counter % 3 == 0 and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 26.0,
+				"angle": aim_angle, "speed": 820.0, "damage": dmg * 0.95,
+				"color": Color("#7dd3fc"), "accent": Color.WHITE, "shape": "arrow", "homing": true, "pierce": 3,
+				"radius": 13.0, "life": 1.2, "chill": 2.2, "force_crit": true, "hitstun": 0.24, "hitstop": 0.036, "knockback": 180.0, "poise_dmg": 42.0, "shake": 4.2,
+			})
+		return
+
+	if wid == "unique_staff_secret_fire":
+		# Gandalf Unique Staff of the Secret Fire: Twin explosive homing Anor orbs + wide Glamdring arcane slashes!
+		AudioManager.play_sfx("magic", 0.08, -6.0)
+		for i in [-1, 1]:
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + float(i) * 0.14, "speed": 680.0, "damage": dmg * 0.68,
+					"color": col, "accent": Color.WHITE, "shape": "orb", "homing": true, "pierce": 2,
+					"explosive_radius": 82.0, "radius": 13.0, "life": 1.1, "burn_dps": 18.0,
+					"hitstun": 0.22, "hitstop": 0.032, "knockback": 190.0, "poise_dmg": 36.0, "shake": 4.0,
+				})
+		if combo_step == 2:
+			if vfx_layer != null:
+				vfx_layer.spawn_grand_slash(global_position, aim_angle, 146.0, 2.5, col, Color.WHITE, 0.24, 1.0)
+			_hit_enemies_arc(global_position, aim_angle, 152.0, 2.5, dmg * 0.9, col, "attack")
+		return
+
+	if wid == "unique_nenya_star_scepter":
+		# Galadriel Unique Scepter of Nenya: 3 piercing frost-starlight prisms + heals +2 HP on combo finisher!
+		AudioManager.play_sfx("magic", 0.08, -7.0)
+		for i in range(3):
+			var off := (float(i) - 1.0) * 0.16
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + off, "speed": 740.0, "damage": dmg * 0.54,
+					"color": col, "accent": Color.WHITE, "shape": "orb", "homing": true, "pierce": 3,
+					"radius": 12.0, "life": 1.1, "chill": 2.8,
+					"hitstun": 0.18, "hitstop": 0.026, "knockback": 140.0, "poise_dmg": 28.0, "shake": 2.8,
+				})
+		if combo_step == 2:
+			hp = minf(max_hp, hp + 2.0)
+		return
+
+	if wid == "mythic_rhosgobel_staff":
+		# Radagast Mythic Embedded Staff: Twin homing woodland orbs + swooping woodland hawk duo every 2nd cast!
+		AudioManager.play_sfx("magic", 0.08, -7.0)
+		shot_counter += 1
+		for i in [-1, 1]:
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + float(i) * 0.14, "speed": 720.0, "damage": dmg * 0.66,
+					"color": col, "accent": Color("#fde047"), "shape": "orb", "homing": true, "pierce": 2,
+					"radius": 12.0, "life": 1.15, "chill": 1.6,
+					"hitstun": 0.18, "hitstop": 0.026, "knockback": 150.0, "poise_dmg": 30.0, "shake": 3.0,
+				})
+		if shot_counter % 2 == 0 and proj_manager != null:
+			for h_side in [-0.36, 0.36]:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle + h_side) * 30.0,
+					"angle": aim_angle + h_side * 0.5, "speed": 880.0, "damage": dmg * 0.55,
+					"color": Color("#fde047"), "accent": Color("#86efac"), "shape": "arrow", "homing": true, "pierce": 3,
+					"radius": 13.0, "life": 1.25, "hitstun": 0.22, "hitstop": 0.030, "knockback": 180.0, "poise_dmg": 34.0, "shake": 3.4,
+				})
+		return
+
+	if wid in ["unique_narsil_reforged", "unique_khazad_twin_axes", "unique_tower_guard_blade", "mythic_narsil_king", "mythic_hadhafang_vilya"]:
+		# Bespoke Melee Movesets for Unique Hero Relics & Mythic Embedded Blades!
+		AudioManager.play_sfx("heavy_slash" if combo_step == 2 else "slash", 0.08)
+		var rng := float(weapon_data["attack_range"])
+		var is_full_spin := (combo_step == 2) or (wid == "unique_khazad_twin_axes")
+		var spread := TAU * 0.96 if is_full_spin else 2.25
+		if vfx_layer != null:
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, rng, spread, col, Color.WHITE, 0.24, 1.0 if combo_step % 2 == 0 else -1.0)
+			if wid == "unique_khazad_twin_axes":
+				vfx_layer.spawn_grand_slash(global_position, aim_angle + PI, rng * 0.92, spread, Color("#fde047"), col, 0.22, -1.0)
+		_hit_enemies_arc(global_position, aim_angle, rng + 32.0, spread, dmg, col, "attack")
+
+		if wid == "unique_narsil_reforged" and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
+				"angle": aim_angle, "speed": 800.0, "damage": dmg * 0.72, "color": col, "accent": Color.WHITE,
+				"shape": "crescent", "pierce": 4, "radius": 16.0, "life": 0.72, "burn_dps": 14.0,
+			})
+		elif wid == "unique_khazad_twin_axes" and combo_step % 2 == 0 and proj_manager != null:
+			for side in [-0.24, 0.24]:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+					"angle": aim_angle + side, "speed": 680.0, "damage": dmg * 0.65,
+					"color": col, "accent": Color("#fde047"), "shape": "axe", "boomerang": true, "pierce": 6, "radius": 16.0, "life": 1.1,
+				})
+		elif wid == "unique_tower_guard_blade" and combo_step == 2:
+			if vfx_layer != null:
+				vfx_layer.spawn_shockwave(global_position, 180.0, Color("#fde047"), 0.36, 7.0)
+			_hit_enemies_area(global_position, 180.0, dmg * 0.65, Color("#fde047"), "attack", false, 280.0, 0.7)
+		elif wid == "mythic_narsil_king":
+			if combo_step == 2 and proj_manager != null:
+				for wi in [-0.22, 0.0, 0.22]:
+					proj_manager.spawn_projectile({
+						"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
+						"angle": aim_angle + wi, "speed": 780.0, "damage": dmg * 0.62,
+						"color": col, "accent": Color("#f5dca4"), "shape": "crescent", "pierce": 4, "radius": 15.0, "life": 0.75,
+					})
+		elif wid == "mythic_hadhafang_vilya":
+			if proj_manager != null:
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 26.0,
+					"angle": aim_angle, "speed": 760.0, "damage": dmg * 0.58,
+					"color": col, "accent": Color("#fde047"), "shape": "crescent", "pierce": 3, "radius": 14.0, "life": 0.68, "chill": 1.8,
+				})
+			if combo_step == 2:
+				hp = minf(max_hp, hp + 5.0)
+				if vfx_layer != null:
+					vfx_layer.spawn_shockwave(global_position, 195.0, Color("#60a5fa"), 0.38, 7.0)
+				_hit_enemies_area(global_position, 195.0, dmg * 0.55, Color("#60a5fa"), "attack", false, 290.0, 0.4)
+		return
+
 	if grp == "bows":
 		AudioManager.play_sfx("bow", 0.08)
 		shot_counter += 1
@@ -743,10 +905,101 @@ func _perform_charged_attack() -> void:
 		camera_shake_cb.call(8.0)
 
 	var grp := String(weapon_data["group"])
+	var wid_c := String(weapon_data["id"])
 	var has_sa: bool = int(mods.get("super_arrow_charges", 0)) > 0
 	var has_sb: bool = float(mods.get("super_bolt_radius", 0.0)) > 0.0
 	var has_ma: bool = float(mods.get("magic_arrow_dmg", 0.0)) > 0.0
 	var callout := "CHARGED STRIKE!"
+
+	# Bespoke Charged Strikes for Unique Hero Relics & Mythic Embedded Weapons!
+	if wid_c == "unique_narsil_reforged":
+		callout = "SUN-SHATTER NOVA!"
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 220.0, Color("#fde047"), 0.45, 9.0)
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, 200.0, TAU * 0.96, Color("#fde047"), Color.WHITE, 0.36, 1.0)
+		_hit_enemies_area(global_position, 220.0, dmg * 1.15, Color("#fde047"), "charged", true, 320.0, 0.75)
+		if proj_manager != null:
+			for si in range(6):
+				proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(si) * TAU / 6.0, "speed": 780.0, "damage": dmg * 0.48, "color": Color("#fde047"), "accent": Color.WHITE, "shape": "crescent", "pierce": 4, "radius": 15.0, "life": 0.75})
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, col, 15, true)
+		return
+	elif wid_c == "unique_mirkwood_starbow":
+		callout = "ELDAR STAR-LANCE!"
+		if proj_manager != null:
+			proj_manager.spawn_projectile({"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 26.0, "angle": aim_angle, "speed": 1180.0, "damage": dmg * 1.35, "color": Color("#86efac"), "accent": Color.WHITE, "shape": "arrow", "pierce": 10, "explosive_radius": 92.0, "radius": 18.0, "life": 1.2, "force_crit": true, "chill": 2.6, "hitstun": 0.40, "hitstop": 0.062, "knockback": 320.0, "poise_dmg": 88.0, "shake": 8.0})
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#86efac"), 15, true)
+		return
+	elif wid_c == "unique_khazad_twin_axes":
+		callout = "KHAZÂD FISSURE SLAM!"
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 210.0, Color("#fb923c"), 0.44, 9.0)
+			for fi in range(5):
+				vfx_layer.spawn_fissure(global_position, aim_angle + float(fi) * TAU / 5.0, 215.0, Color("#fb923c"), Color("#fde047"), 0.58)
+		_hit_enemies_area(global_position, 215.0, dmg * 1.2, Color("#fb923c"), "charged", true, 340.0, 1.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#fb923c"), 15, true)
+		return
+	elif wid_c == "unique_staff_secret_fire":
+		callout = "ISTARI SKY-STORM!"
+		var center_c := global_position + Vector2.from_angle(aim_angle) * 185.0
+		if vfx_layer != null:
+			for pi in range(5):
+				var pt := center_c + (Vector2.ZERO if pi == 0 else Vector2.from_angle(float(pi) * TAU / 4.0) * 85.0)
+				vfx_layer.spawn_sky_strike(pt, 95.0, Color("#ffe082"), Color.WHITE, 0.50)
+				vfx_layer.spawn_shockwave(pt, 95.0, Color("#ffe082"), 0.42, 6.0)
+		_hit_enemies_area(center_c, 210.0, dmg * 1.25, Color("#ffe082"), "charged", true, 260.0, 0.85)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#ffe082"), 15, true)
+		return
+	elif wid_c == "unique_tower_guard_blade":
+		callout = "PHALANX CHARGE!"
+		global_position += Vector2.from_angle(aim_angle) * 140.0
+		invuln_timer = maxf(invuln_timer, 0.35)
+		shield += 24.0
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 200.0, Color("#f2c76e"), 0.42, 8.0)
+		_hit_enemies_area(global_position, 200.0, dmg * 1.1, Color("#f2c76e"), "charged", true, 320.0, 1.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#f2c76e"), 15, true)
+		return
+	elif wid_c == "unique_nenya_star_scepter":
+		callout = "FROST MANDALA!"
+		if vfx_layer != null:
+			vfx_layer.spawn_rune_dome(global_position, 225.0, Color("#bae6fd"), Color.WHITE, 8, 0.58)
+		_hit_enemies_area(global_position, 225.0, dmg * 1.15, Color("#bae6fd"), "charged", true, 240.0, 1.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#bae6fd"), 15, true)
+		return
+	elif wid_c == "mythic_narsil_king":
+		callout = "DUNHARROW BLADES!"
+		_hit_enemies_area(global_position, 190.0, dmg * 1.1, Color("#62f2b0"), "charged", true, 280.0, 0.7)
+		if proj_manager != null:
+			for di in range(5):
+				var da := aim_angle + (float(di) - 2.0) * 0.22
+				proj_manager.spawn_projectile({"team": "player", "pos": global_position + Vector2.from_angle(da) * 26.0, "angle": da, "speed": 760.0, "damage": dmg * 0.55, "color": Color("#62f2b0"), "accent": Color("#f5dca4"), "shape": "crescent", "homing": true, "pierce": 3, "radius": 14.0, "life": 1.1})
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#62f2b0"), 15, true)
+		return
+	elif wid_c == "mythic_hadhafang_vilya":
+		callout = "FLOOD OF BRUINEN!"
+		hp = minf(max_hp, hp + 8.0)
+		if vfx_layer != null:
+			vfx_layer.spawn_rune_dome(global_position, 235.0, Color("#60a5fa"), Color("#fde047"), 6, 0.62)
+			vfx_layer.spawn_shockwave(global_position, 235.0, Color("#60a5fa"), 0.45, 9.0)
+		_hit_enemies_area(global_position, 235.0, dmg * 1.15, Color("#60a5fa"), "charged", true, 360.0, 0.9)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#60a5fa"), 15, true)
+		return
+	elif wid_c == "mythic_rhosgobel_staff":
+		callout = "FANGORN BRAMBLES!"
+		if vfx_layer != null:
+			vfx_layer.spawn_shockwave(global_position, 230.0, Color("#86efac"), 0.48, 8.0)
+		_hit_enemies_area(global_position, 230.0, dmg * 1.1, Color("#86efac"), "charged", true, 220.0, 2.2)
+		if vfx_layer != null:
+			vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, Color("#86efac"), 15, true)
+		return
 	if grp == "bows" or grp == "magic":
 		if proj_manager != null:
 			var sa_mult: float = float(mods.get("super_arrow_dmg_mult", 1.0)) if has_sa else 1.0
@@ -857,6 +1110,35 @@ func _perform_signature_special() -> void:
 			})
 
 	_launch_special_archetype(spec, dmg, area_mult, false)
+	# Signature bonus effects for Unique Relics & Mythic Heroes!
+	var wid_sp := String(weapon_data.get("id", ""))
+	if wid_sp == "unique_narsil_reforged" and proj_manager != null:
+		for si in range(8):
+			proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(si) * TAU / 8.0, "speed": 740.0, "damage": dmg * 0.42, "color": Color("#fde047"), "accent": Color.WHITE, "shape": "crescent", "pierce": 3, "radius": 14.0, "life": 0.72, "source": "special"})
+	elif wid_sp == "unique_mirkwood_starbow":
+		pending_specials.append({"kind": "bow_beam", "timer": 0.42, "dmg": dmg * 0.72, "area_mult": area_mult, "spec": spec})
+	elif wid_sp == "unique_tower_guard_blade":
+		shield += 32.0
+		fury_timer = maxf(fury_timer, 4.5)
+	elif wid_sp == "unique_nenya_star_scepter":
+		hp = minf(max_hp, hp + 16.0)
+		if proj_manager != null:
+			for gi in range(8):
+				proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(gi) * TAU / 8.0, "speed": 680.0, "damage": dmg * 0.38, "color": Color("#bae6fd"), "accent": Color.WHITE, "shape": "orb", "homing": true, "pierce": 2, "radius": 12.0, "life": 0.95, "chill": 3.0, "source": "special"})
+	elif wid_sp == "mythic_narsil_king" and proj_manager != null:
+		for ii in range(6):
+			proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(ii) * TAU / 6.0, "speed": 740.0, "damage": dmg * 0.45, "color": Color("#62f2b0"), "accent": Color("#f5dca4"), "shape": "crescent", "homing": true, "pierce": 3, "radius": 14.0, "life": 0.85, "source": "special"})
+	elif wid_sp == "mythic_hadhafang_vilya":
+		hp = minf(max_hp, hp + 18.0)
+		if proj_manager != null:
+			for ei in range(8):
+				proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(ei) * TAU / 8.0, "speed": 720.0, "damage": dmg * 0.40, "color": Color("#60a5fa"), "accent": Color("#fde047"), "shape": "crescent", "pierce": 3, "radius": 13.0, "life": 0.80, "chill": 2.8, "source": "special"})
+	elif wid_sp == "mythic_rhosgobel_staff":
+		hp = minf(max_hp, hp + 16.0)
+		if proj_manager != null:
+			for ri in range(6):
+				proj_manager.spawn_projectile({"team": "player", "pos": global_position, "angle": aim_angle + float(ri) * TAU / 6.0, "speed": 840.0, "damage": dmg * 0.42, "color": Color("#fde047"), "accent": Color("#86efac"), "shape": "arrow", "homing": true, "pierce": 3, "radius": 13.0, "life": 1.15, "source": "special"})
+
 	if evo == "twin_echo":
 		pending_specials.append({
 			"kind": "twin_echo", "timer": 0.42, "dmg": dmg * 0.65, "area_mult": area_mult,
@@ -1091,9 +1373,15 @@ func _apply_hit_to_target(en: Node, dmg: float, col: Color, source: String, forc
 	if dir.length() < 0.01:
 		dir = Vector2.from_angle(aim_angle)
 	var final_kb: float = maxf(kb, float(prof["knockback"])) * float(mods.get("knockback_mult", 1.0))
+	var final_dmg: float = dmg
+	if String(weapon_data.get("id", "")) == "mythic_narsil_king":
+		var e_hp_val = en.get("hp")
+		var e_max_val = en.get("max_hp")
+		if e_hp_val != null and e_max_val != null and float(e_max_val) > 0.0 and (float(e_hp_val) / float(e_max_val)) <= 0.50:
+			final_dmg *= 1.60
 	if en.has_method("receive_combat_hit"):
 		en.receive_combat_hit({
-			"damage": dmg, "color": col, "source": source, "force_crit": is_crit,
+			"damage": final_dmg, "color": col, "source": source, "force_crit": is_crit,
 			"knockback": final_kb, "dir": dir,
 			"hitstun": float(prof["hitstun"]),
 			"hitstop": float(prof["hitstop"]),
