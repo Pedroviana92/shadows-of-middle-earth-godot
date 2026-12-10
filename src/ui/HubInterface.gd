@@ -817,7 +817,9 @@ func open_mirror_modal() -> void:
 			c_max += int(cs["max_rank"])
 		var cb := Button.new()
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.text = "%s%s\n(%d/%d)" % [String(cat_def["short"]), "" if cat_unlocked else " [BOSS 1]", c_ranks, c_max]
+		var cat_gate := DataRegistry.get_boss_gate_info(String(cat_def.get("requires_boss", "")))
+		var cat_badge: String = "" if cat_unlocked else (" " + String(cat_gate["badge"]))
+		cb.text = "%s%s\n(%d/%d)" % [String(cat_def["short"]), cat_badge, c_ranks, c_max]
 		cb.add_theme_font_size_override("font_size", 10.5)
 		UITheme.style_button(cb, is_sel_cat, cat_def["color"] if cat_unlocked else Color("#f87171", 0.65))
 		cb.modulate = Color.WHITE if cat_unlocked else Color(0.76, 0.72, 0.76, 0.88)
@@ -859,7 +861,8 @@ func open_mirror_modal() -> void:
 	bt_row.add_child(b_ttl)
 	bt_row.add_child(UITheme.make_label("Total Ranks: %d / %d" % [int(totals["total_ranks"]), int(totals["max_ranks"])], 11, Color("#7dd3fc")))
 
-	var cat_sub_txt := String(active_cat_def["desc"]) if cat_is_open else "[LOCKED] Defeat Act I Boss (Corrupted Boromir) to unlock these permanent upgrades! You can still use base area & charge attacks in combat."
+	var act_cat_gate := DataRegistry.get_boss_gate_info(String(active_cat_def.get("requires_boss", "")))
+	var cat_sub_txt := String(active_cat_def["desc"]) if cat_is_open else "[LOCKED] Defeat %s to begin unlocking upgrades in this discipline! You can still use base attacks in combat." % String(act_cat_gate["full"])
 	var b_sub := UITheme.make_label(cat_sub_txt, 11, Color("#fca5a5") if not cat_is_open else Color("#cbd5e1"))
 	b_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bv.add_child(b_sub)
@@ -900,7 +903,9 @@ func open_mirror_modal() -> void:
 
 		var top_r := HBoxContainer.new()
 		vb.add_child(top_r)
-		var cat_l := UITheme.make_label(String(sk["cat"]) + ("" if skill_unlocked else " [BOSS 1]"), 9.5, Color("#f87171") if not skill_unlocked else (Color("#7dd3fc") if r > 0 else Color("#c9a14a")))
+		var sk_gate := DataRegistry.get_boss_gate_info(String(sk.get("requires_boss", "")))
+		var sk_badge: String = "" if skill_unlocked else (" " + String(sk_gate["badge"]))
+		var cat_l := UITheme.make_label(String(sk["cat"]) + sk_badge, 9.5, Color("#f87171") if not skill_unlocked else (Color("#7dd3fc") if r > 0 else Color("#c9a14a")))
 		cat_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top_r.add_child(cat_l)
 
@@ -944,7 +949,7 @@ func open_mirror_modal() -> void:
 		if not hero_unlocked:
 			btn_txt = "[LOCKED HERO]"
 		elif not skill_unlocked:
-			btn_txt = "[DEFEAT ACT I BOSS TO UNLOCK]"
+			btn_txt = "[LOCKED] DEFEAT %s" % String(sk_gate["short"]).to_upper()
 		elif maxed:
 			btn_txt = "[OK] MAX RANK"
 		elif can_buy:
@@ -973,7 +978,8 @@ func open_mirror_modal() -> void:
 				return
 			if not skill_unlocked:
 				AudioManager.play_sfx("hit", 0.05, -10.0)
-				show_toast("Defeat Act I Boss (Corrupted Boromir) to unlock %s!" % String(sk_cap["name"]), Color("#f87171"))
+				var g_info := DataRegistry.get_boss_gate_info(String(sk_cap.get("requires_boss", "")))
+				show_toast("Defeat %s to unlock %s!" % [String(g_info["full"]), String(sk_cap["name"])], Color("#f87171"))
 				return
 			if maxed:
 				AudioManager.play_sfx("ui_click", 0.05, -10.0)

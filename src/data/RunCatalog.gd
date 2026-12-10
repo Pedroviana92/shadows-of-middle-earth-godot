@@ -57,7 +57,7 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"gold": 30,
 		"quote": "“It is a gift! Why not use this Ring?! Give it to me, Halfling!”",
 		"unlock_heroes": ["boromir"],
-		"unlock_weapons": ["shield_sword", "twin_daggers"],
+		"unlock_weapons": ["shield_sword", "axe"],
 	},
 	"nazgul": {
 		"id": "nazgul",
@@ -73,7 +73,7 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"gold": 45,
 		"quote": "“Give up the Halfling... the Nine have come to Weathertop!”",
 		"unlock_heroes": [],
-		"unlock_weapons": ["greatbow", "axe"],
+		"unlock_weapons": ["twin_daggers", "spear"],
 	},
 	"saruman": {
 		"id": "saruman",
@@ -89,7 +89,7 @@ const BOSS_DEFINITIONS: Dictionary = {
 		"gold": 60,
 		"quote": "“Against the power of Mordor and Isengard there can be no victory!”",
 		"unlock_heroes": ["gandalf"],
-		"unlock_weapons": ["scimitar", "fire_shortbow", "staff_sword", "spear"],
+		"unlock_weapons": ["greatbow", "fire_shortbow", "scimitar", "staff_sword"],
 	},
 	"sauron": {
 		"id": "sauron",
@@ -224,33 +224,33 @@ const BOON_GIVERS: Array[Dictionary] = [
 ]
 
 const SPECIAL_EVOLUTIONS: Array[Dictionary] = [
-	{"id": "spec_twin_echo", "kind": "special_evolution", "special_key": "twin_echo", "giver": "varda", "name": "Twin Phantom Echo", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_dmg_mult", "val": 0.18, "label": "Special DMG", "unit": "%", "pct": true}], "desc": "Your Signature Special fires a delayed golden Phantom Echo 0.42s later (65% DMG) and gains +18% Special Damage!"},
-	{"id": "spec_vortex_pull", "kind": "special_evolution", "special_key": "vortex_pull", "giver": "ulmo", "name": "Vortex Singularity", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_area_mult", "val": 0.28, "label": "Special Area", "unit": "%", "pct": true}], "desc": "Your Special conjures a swirling gravity vortex that yanks foes inward (260px) and expands Special Area by +28%!"},
-	{"id": "spec_star_barrage", "kind": "special_evolution", "special_key": "star_barrage", "giver": "varda", "name": "Starlight Nova Barrage", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_cd_mult", "val": -0.18, "label": "Special Cooldown", "unit": "%", "pct": true}], "desc": "Executing your Special bursts 8 piercing starlight blades in a 360° ring and reduces Special Cooldown by 18%!"},
-	{"id": "spec_cataclysm", "kind": "special_evolution", "special_key": "cataclysm", "giver": "aule", "name": "Cataclysmic Overcharge", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_dmg_mult", "val": 0.40, "label": "Special DMG", "unit": "%", "pct": true}, {"key": "special_area_mult", "val": 0.28, "label": "Special Area", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.35, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Overcharges your Special with +40% DMG, +28% Area/Beam Width, +35% Armor Shred & scorching fire!"},
-	{"id": "spec_shadow_flash", "kind": "special_evolution", "special_key": "shadow_flash", "giver": "orome", "name": "Shadow-Step Flash", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_cd_mult", "val": -0.22, "label": "Special Cooldown", "unit": "%", "pct": true}], "desc": "Your Special blinks you swiftly forward invulnerably, leaving a shock-blast behind and reducing Cooldown by 22%!"},
+	{"id": "spec_twin_echo", "kind": "special_evolution", "special_key": "twin_echo", "min_act": 2, "giver": "varda", "name": "Twin Phantom Echo", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_dmg_mult", "val": 0.14, "label": "Special DMG", "unit": "%", "pct": true}], "desc": "Your Signature Special fires a delayed golden Phantom Echo 0.42s later (65% DMG) and gains +14% Special Damage!"},
+	{"id": "spec_vortex_pull", "kind": "special_evolution", "special_key": "vortex_pull", "min_act": 1, "giver": "ulmo", "name": "Vortex Singularity", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_area_mult", "val": 0.24, "label": "Special Area", "unit": "%", "pct": true}], "desc": "Your Special conjures a swirling gravity vortex that yanks foes inward (260px) and expands Special Area by +24%!"},
+	{"id": "spec_star_barrage", "kind": "special_evolution", "special_key": "star_barrage", "min_act": 1, "giver": "varda", "name": "Starlight Nova Barrage", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_cd_mult", "val": -0.15, "label": "Special Cooldown", "unit": "%", "pct": true}], "desc": "Executing your Special bursts 8 piercing starlight blades in a 360° ring and reduces Special Cooldown by 15%!"},
+	{"id": "spec_cataclysm", "kind": "special_evolution", "special_key": "cataclysm", "min_act": 2, "giver": "aule", "name": "Cataclysmic Overcharge", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_dmg_mult", "val": 0.26, "label": "Special DMG", "unit": "%", "pct": true}, {"key": "special_area_mult", "val": 0.22, "label": "Special Area", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.25, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Overcharges your Special with +26% DMG, +22% Area/Beam Width, +25% Armor Shred & scorching fire!"},
+	{"id": "spec_shadow_flash", "kind": "special_evolution", "special_key": "shadow_flash", "min_act": 1, "giver": "orome", "name": "Shadow-Step Flash", "slot": "Special Evolution", "exclusive": "special_moveset", "max_rank": 1, "effects": [{"key": "special_cd_mult", "val": -0.18, "label": "Special Cooldown", "unit": "%", "pct": true}], "desc": "Your Special blinks you swiftly forward invulnerably, leaving a shock-blast behind and reducing Cooldown by 18%!"},
 ]
 
 const WEAPON_MOVESETS: Dictionary = {
 	"swords": [
-		{"id": "moveset_sword_waves", "kind": "weapon_moveset", "moveset_key": "sword_waves", "giver": "aule", "name": "Andúril Crescent Waves", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.10, "label": "Attack DMG", "unit": "%", "pct": true}], "desc": "Every sword swing launches a piercing energy crescent wave forward (60% Attack DMG)!"},
-		{"id": "moveset_sword_whirlwind", "kind": "weapon_moveset", "moveset_key": "sword_whirlwind", "giver": "orome", "name": "360° Blade Tempest", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.14, "label": "Attack DMG", "unit": "%", "pct": true}], "desc": "Transforms primary sword swings into full 360° whirlwind slashes with +18% reach!"},
-		{"id": "moveset_sword_lunge", "kind": "weapon_moveset", "moveset_key": "sword_lunge", "giver": "aule", "name": "Executioner's Lunge", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "armor_shred", "val": 0.35, "label": "Armor Shred", "unit": "%", "pct": true}, {"key": "crit_chance", "val": 0.08, "label": "Crit Chance", "unit": "%", "pct": true}], "desc": "Combo finishers & Charged Strikes cleave with +35% Armor Shred and +8% Critical Chance!"},
+		{"id": "moveset_sword_lunge", "kind": "weapon_moveset", "moveset_key": "sword_lunge", "min_act": 0, "giver": "aule", "name": "Executioner's Lunge", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "armor_shred", "val": 0.28, "label": "Armor Shred", "unit": "%", "pct": true}, {"key": "crit_chance", "val": 0.06, "label": "Crit Chance", "unit": "%", "pct": true}], "desc": "Combo finishers & Charged Strikes cleave with +28% Armor Shred and +6% Critical Chance!"},
+		{"id": "moveset_sword_whirlwind", "kind": "weapon_moveset", "moveset_key": "sword_whirlwind", "min_act": 1, "giver": "orome", "name": "360° Blade Tempest", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.12, "label": "Attack DMG", "unit": "%", "pct": true}], "desc": "Transforms primary sword swings into full 360° whirlwind slashes with +18% reach!"},
+		{"id": "moveset_sword_waves", "kind": "weapon_moveset", "moveset_key": "sword_waves", "min_act": 2, "giver": "aule", "name": "Andúril Crescent Waves", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.08, "label": "Attack DMG", "unit": "%", "pct": true}], "desc": "Every sword swing launches a piercing energy crescent wave forward (60% Attack DMG)!"},
 	],
 	"bows": [
-		{"id": "moveset_bow_fan", "kind": "weapon_moveset", "moveset_key": "bow_fan", "giver": "varda", "name": "Galadhrim Split-Volley", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "extra_proj", "val": 2, "label": "Extra Arrows", "unit": "", "pct": false}], "desc": "Primary bow shots fire a wide 3-arrow fan spread!"},
-		{"id": "moveset_bow_rail", "kind": "weapon_moveset", "moveset_key": "bow_rail", "giver": "aule", "name": "Piercing Star-Rail", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.22, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.30, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Arrows fly 35% faster, pierce +3 foes, and detonate with +22% Attack DMG!"},
-		{"id": "moveset_bow_twin", "kind": "weapon_moveset", "moveset_key": "bow_twin", "giver": "orome", "name": "Twin-String Rapid Fire", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "extra_proj", "val": 1, "label": "Extra Arrows", "unit": "", "pct": false}, {"key": "attack_speed_mult", "val": 0.16, "label": "Attack Speed", "unit": "%", "pct": true}], "desc": "Fires twin arrows per draw with +16% Attack Speed!"},
+		{"id": "moveset_bow_rail", "kind": "weapon_moveset", "moveset_key": "bow_rail", "min_act": 1, "giver": "aule", "name": "Piercing Star-Rail", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.14, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.24, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Arrows fly 30% faster, pierce up to 4 foes in a line, and deal +14% Attack DMG!"},
+		{"id": "moveset_bow_twin", "kind": "weapon_moveset", "moveset_key": "bow_twin", "min_act": 1, "giver": "orome", "name": "Twin-String Rapid Fire", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_speed_mult", "val": 0.10, "label": "Attack Speed", "unit": "%", "pct": true}], "desc": "Fires twin arrows per draw (62% DMG each) with +10% Attack Speed!"},
+		{"id": "moveset_bow_fan", "kind": "weapon_moveset", "moveset_key": "bow_fan", "min_act": 2, "giver": "varda", "name": "Galadhrim Split-Volley", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "crit_chance", "val": 0.05, "label": "Crit Chance", "unit": "%", "pct": true}], "desc": "Primary bow shots fire a wide 3-arrow fan spread (48% DMG each) with +5% Crit Chance!"},
 	],
 	"magic": [
-		{"id": "moveset_magic_tribolt", "kind": "weapon_moveset", "moveset_key": "magic_tribolt", "giver": "varda", "name": "Arcane Prism Tri-Bolt", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "extra_proj", "val": 2, "label": "Extra Bolts", "unit": "", "pct": false}], "desc": "Primary wand & staff casts unleash a 3-bolt homing arcane spread!"},
-		{"id": "moveset_magic_nova", "kind": "weapon_moveset", "moveset_key": "magic_nova", "giver": "aule", "name": "Starfire Detonation", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.18, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "burn_dps", "val": 16, "label": "Burn DPS", "unit": "/s", "pct": false}], "desc": "Every primary spell bolt explodes on impact in an AoE fiery shockwave!"},
-		{"id": "moveset_magic_barrage", "kind": "weapon_moveset", "moveset_key": "magic_barrage", "giver": "orome", "name": "Istari Conduit Barrage", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "cast_dmg_mult", "val": 0.28, "label": "Cast DMG", "unit": "%", "pct": true}, {"key": "charge_speed_mult", "val": 0.25, "label": "Charge Speed", "unit": "%", "pct": true}], "desc": "Supercharges your spells with +28% Cast DMG and +25% faster Charge speed!"},
+		{"id": "moveset_magic_barrage", "kind": "weapon_moveset", "moveset_key": "magic_barrage", "min_act": 0, "giver": "orome", "name": "Istari Conduit Barrage", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "cast_dmg_mult", "val": 0.22, "label": "Cast DMG", "unit": "%", "pct": true}, {"key": "charge_speed_mult", "val": 0.20, "label": "Charge Speed", "unit": "%", "pct": true}], "desc": "Supercharges your spells with +22% Cast DMG and +20% faster Charge speed!"},
+		{"id": "moveset_magic_nova", "kind": "weapon_moveset", "moveset_key": "magic_nova", "min_act": 1, "giver": "aule", "name": "Starfire Detonation", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.14, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "burn_dps", "val": 14, "label": "Burn DPS", "unit": "/s", "pct": false}], "desc": "Every primary spell bolt explodes on impact in an AoE fiery shockwave!"},
+		{"id": "moveset_magic_tribolt", "kind": "weapon_moveset", "moveset_key": "magic_tribolt", "min_act": 2, "giver": "varda", "name": "Arcane Prism Tri-Bolt", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "crit_chance", "val": 0.05, "label": "Crit Chance", "unit": "%", "pct": true}], "desc": "Primary wand & staff casts unleash a 3-bolt homing arcane spread (48% DMG each)!"},
 	],
 	"heavy": [
-		{"id": "moveset_heavy_tremor", "kind": "weapon_moveset", "moveset_key": "heavy_tremor", "giver": "aule", "name": "Khazâd Seismic Tremor", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.18, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.28, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Every heavy blow triggers a shockwave burst dealing +18% Attack DMG and +28% Armor Shred!"},
-		{"id": "moveset_heavy_boomerang", "kind": "weapon_moveset", "moveset_key": "heavy_boomerang", "giver": "orome", "name": "Returning War-Throw", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.14, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "special_dmg_mult", "val": 0.16, "label": "Special DMG", "unit": "%", "pct": true}], "desc": "Every 2nd heavy swing hurls a spinning piercing boomerang axe that returns to you!"},
-		{"id": "moveset_heavy_vortex", "kind": "weapon_moveset", "moveset_key": "heavy_vortex", "giver": "treebeard", "name": "Titan Pull-Cleave", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.20, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "knockback_mult", "val": 0.25, "label": "Impact Force", "unit": "%", "pct": true}], "desc": "Heavy strikes gain wide reach and crush foes with +20% Attack DMG!"},
+		{"id": "moveset_heavy_vortex", "kind": "weapon_moveset", "moveset_key": "heavy_vortex", "min_act": 0, "giver": "treebeard", "name": "Titan Pull-Cleave", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.16, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "knockback_mult", "val": 0.22, "label": "Impact Force", "unit": "%", "pct": true}], "desc": "Heavy strikes gain wide reach and crush foes with +16% Attack DMG!"},
+		{"id": "moveset_heavy_tremor", "kind": "weapon_moveset", "moveset_key": "heavy_tremor", "min_act": 1, "giver": "aule", "name": "Khazâd Seismic Tremor", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.14, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "armor_shred", "val": 0.25, "label": "Armor Shred", "unit": "%", "pct": true}], "desc": "Every heavy blow triggers a shockwave burst dealing +14% Attack DMG and +25% Armor Shred!"},
+		{"id": "moveset_heavy_boomerang", "kind": "weapon_moveset", "moveset_key": "heavy_boomerang", "min_act": 1, "giver": "orome", "name": "Returning War-Throw", "slot": "Weapon Moveset", "exclusive": "weapon_moveset", "max_rank": 1, "effects": [{"key": "attack_dmg_mult", "val": 0.12, "label": "Attack DMG", "unit": "%", "pct": true}, {"key": "special_dmg_mult", "val": 0.14, "label": "Special DMG", "unit": "%", "pct": true}], "desc": "Every 2nd heavy swing hurls a spinning piercing boomerang axe that returns to you!"},
 	],
 }
 
@@ -300,7 +300,7 @@ const CAST_POWERS: Array[Dictionary] = [
 		"desc": "Three Great Eagles of the Misty Mountains swoop across the chamber for 4.2s, raking enemies with razor talons, knocking foes back, and granting +14 Shield!"
 	},
 	{
-		"id": "wizard_blast", "icon": "[*]", "name": "White Council Arcane Blast", "short_name": "Wizard Blast",
+		"id": "wizard_blast", "icon": "[*]", "name": "White Council Arcane Blast", "short_name": "Wizard Blast", "min_act": 1,
 		"epithet": "ARCANE • WRATH OF THE ISTARI", "cd": 16.5, "duration": 1.2, "base_dmg": 110.0,
 		"color": Color("#7dd3fc"), "giver": "elrond",
 		"summary": "Spectral wizard allies unleash a massive converging arcane detonation burning all nearby foes.",
@@ -321,14 +321,14 @@ const CAST_POWERS: Array[Dictionary] = [
 		"desc": "Sound the Horns of the Mark! A phalanx of 5 golden phantom Riders charges along your aim direction, trampling every foe in a wide lane with heavy knockback & flame!"
 	},
 	{
-		"id": "oathbreakers", "icon": "[G]", "name": "Oathbreakers of Dunharrow", "short_name": "Dead Army",
+		"id": "oathbreakers", "icon": "[G]", "name": "Oathbreakers of Dunharrow", "short_name": "Dead Army", "min_act": 1,
 		"epithet": "SUMMON • ARMY OF THE DEAD", "cd": 19.5, "duration": 4.5, "base_dmg": 34.0,
 		"color": Color("#5eead4"), "giver": "ulmo",
 		"summary": "Summons 4 spectral warriors for 4.5s that hunt enemies and siphon up to +18 HP back to you.",
 		"desc": "Four ghostly warriors of Dunharrow answer the King's call for 4.5 seconds, pursuing enemies across the chamber and siphoning up to +18 HP back to you!"
 	},
 	{
-		"id": "phial_starlight", "icon": "[P]", "name": "Phial of Galadriel", "short_name": "Phial Light",
+		"id": "phial_starlight", "icon": "[P]", "name": "Phial of Galadriel", "short_name": "Phial Light", "min_act": 1,
 		"epithet": "RELIC • LIGHT OF EÄRENDIL", "cd": 21.0, "duration": 1.0, "base_dmg": 84.0,
 		"color": Color("#bae6fd"), "giver": "varda",
 		"summary": "320px starlight nova erasing ALL enemy projectiles, chilling foes & restoring +14 HP/+22 Shield.",
@@ -351,11 +351,15 @@ static func get_cast_power(pid: String) -> Dictionary:
 	return CAST_POWERS[0].duplicate(true)
 
 
-static func pick_random_cast_power(exclude_id: String = "") -> Dictionary:
+static func pick_random_cast_power(exclude_id: String = "", act_index: int = 3) -> Dictionary:
 	var pool: Array[Dictionary] = []
 	for p in CAST_POWERS:
-		if String(p["id"]) != exclude_id:
+		if String(p["id"]) != exclude_id and int(p.get("min_act", 0)) <= act_index:
 			pool.append(p)
+	if pool.is_empty():
+		for p in CAST_POWERS:
+			if int(p.get("min_act", 0)) <= act_index:
+				pool.append(p)
 	if pool.is_empty():
 		pool = CAST_POWERS.duplicate()
 	var chosen: Dictionary = pool[randi() % pool.size()].duplicate(true)
@@ -569,12 +573,14 @@ static func create_base_run_mods(hero_id: String, mirror_totals: Dictionary, sta
 	return mods
 
 
-static func roll_rarity(rarity_bonus: float = 0.0) -> Dictionary:
+static func roll_rarity(rarity_bonus: float = 0.0, act_index: int = 0) -> Dictionary:
+	var epic_base: float = 5.0 if act_index == 0 else (11.0 if act_index == 1 else 15.0)
+	var heroic_base: float = 0.0 if act_index == 0 else (2.0 if act_index == 1 else (4.5 if act_index == 2 else 7.5))
 	var weights: Array[float] = [
-		55.0,
+		64.0 if act_index == 0 else 52.0,
 		28.0 * (1.0 + rarity_bonus * 0.45),
-		13.0 * (1.0 + rarity_bonus * 0.75),
-		4.0 * (1.0 + rarity_bonus * 1.15),
+		epic_base * (1.0 + rarity_bonus * 0.70),
+		heroic_base * (1.0 + rarity_bonus * 1.10),
 	]
 	var total := 0.0
 	for w in weights:
@@ -588,7 +594,7 @@ static func roll_rarity(rarity_bonus: float = 0.0) -> Dictionary:
 	return RARITIES[0]
 
 
-static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "", equipped_power: Dictionary = {}) -> Dictionary:
+static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictionary], rarity_bonus: float, force_giver_id: String = "", equipped_power: Dictionary = {}, act_index: int = 0) -> Dictionary:
 	var giver: Dictionary = BOON_GIVERS[randi() % BOON_GIVERS.size()]
 	if not force_giver_id.is_empty():
 		for g in BOON_GIVERS:
@@ -611,13 +617,13 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 		if cur_r < int(b.get("max_rank", 3)):
 			pool.append(b)
 
-	# Mix in Weapon Movesets (for current weapon group) & Special Evolutions!
+	# Mix in Act-appropriate Weapon Movesets & Special Evolutions (so late-game multi-shot/cataclysm powers unlock progressively!)
 	var grp_movesets: Array = WEAPON_MOVESETS.get(weapon_group, WEAPON_MOVESETS["swords"])
 	for m in grp_movesets:
-		if int(owned_ranks.get(String(m["id"]), 0)) == 0:
+		if int(owned_ranks.get(String(m["id"]), 0)) == 0 and int(m.get("min_act", 0)) <= act_index:
 			pool.append(m)
 	for sp in SPECIAL_EVOLUTIONS:
-		if int(owned_ranks.get(String(sp["id"]), 0)) == 0:
+		if int(owned_ranks.get(String(sp["id"]), 0)) == 0 and int(sp.get("min_act", 1)) <= act_index:
 			pool.append(sp)
 
 	pool.shuffle()
@@ -632,8 +638,9 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 			picked_ids[String(item["id"])] = true
 			break
 
-	# 2) Chance to include a Special Evolution or Weapon Moveset so players experience mid-run moveset changes!
-	if picked.size() < 3 and randf() < 0.72:
+	# 2) Progressive chance to include a Special Evolution or Weapon Moveset (higher in Acts II-IV!)
+	var evo_chance: float = 0.35 if act_index == 0 else (0.62 if act_index == 1 else 0.78)
+	if picked.size() < 3 and randf() < evo_chance:
 		for item in pool:
 			var k := String(item.get("kind", ""))
 			if (k == "special_evolution" or k == "weapon_moveset") and not picked_ids.has(String(item["id"])):
@@ -641,10 +648,10 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 				picked_ids[String(item["id"])] = true
 				break
 
-	# 2b) ~42% chance to offer a Middle-earth Cast Power Scroll (new power or upgrade to equipped power!)
-	if picked.size() < 3 and randf() < 0.42:
+	# 2b) Chance to offer an Act-appropriate Middle-earth Cast Power Scroll (new power or upgrade!)
+	if picked.size() < 3 and randf() < (0.30 if act_index == 0 else 0.42):
 		var offer_upgrade: bool = (not equipped_power.is_empty()) and int(equipped_power.get("rank", 1)) < 3 and randf() < 0.45
-		var p_def: Dictionary = get_cast_power(String(equipped_power.get("id", ""))) if offer_upgrade else pick_random_cast_power(String(equipped_power.get("id", "")))
+		var p_def: Dictionary = get_cast_power(String(equipped_power.get("id", ""))) if offer_upgrade else pick_random_cast_power(String(equipped_power.get("id", "")), act_index)
 		var cur_pr: int = int(equipped_power.get("rank", 1)) if offer_upgrade else 0
 		var next_pr: int = cur_pr + 1
 		var p_boon: Dictionary = {
@@ -676,11 +683,11 @@ static func generate_boon_draft(weapon_group: String, active_boons: Array[Dictio
 
 	var choices: Array[Dictionary] = []
 	for raw in picked:
-		var rarity: Dictionary = roll_rarity(rarity_bonus)
+		var rarity: Dictionary = roll_rarity(rarity_bonus, act_index)
 		if String(raw.get("kind", "")) == "special_evolution":
-			rarity = RARITIES[3] # Heroic
+			rarity = RARITIES[2] if act_index >= 2 else RARITIES[1]
 		elif String(raw.get("kind", "")) == "weapon_moveset":
-			rarity = RARITIES[2] # Epic
+			rarity = RARITIES[2] if act_index >= 2 else RARITIES[1]
 		var cur_r: int = int(owned_ranks.get(String(raw["id"]), 0))
 		var next_r: int = cur_r + 1
 		var ex_group: String = String(raw.get("exclusive", ""))

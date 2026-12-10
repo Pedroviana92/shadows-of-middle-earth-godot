@@ -918,7 +918,8 @@ func _on_enemy_died(unit: Node2D, g_drop: int, m_drop: int, is_mini: bool) -> vo
 	if m_drop > 0:
 		_spawn_pickup(unit.global_position + Vector2(18.0, -10.0), "mithril", m_drop)
 	if is_mini:
-		var drop_p: Dictionary = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")))
+		# Mini-Bosses can drop powers up to 1 Act ahead as a rewarding elite discovery!
+		var drop_p: Dictionary = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")), mini(3, act_index + 1))
 		var orb_pos: Vector2 = unit.global_position
 		var p_node := LPC.make_pixel_sprite("castlewalls.png", Rect2(0, 16, 32, 96), Vector2(0.95, 0.58), drop_p.get("color", Color("#fbbf24")))
 		p_node.position = orb_pos + Vector2(0.0, -8.0)
@@ -964,11 +965,16 @@ func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 
 	# Persist boss victory & Hero/Weapon/One Ring/Shrine unlocks!
 	var def_map: Dictionary = SaveManager.current_save.get("defeated_bosses", {})
-	var first_boromir_clear: bool = (boss_id == "boromir") and not bool(def_map.get("boromir", false))
+	var first_boss_clear: bool = not bool(def_map.get(boss_id, false))
 	def_map[boss_id] = true
 	SaveManager.current_save["defeated_bosses"] = def_map
-	if first_boromir_clear:
-		new_unlocks.append("Mirror of Galadriel Unlocked: Area, Charge & Weapon Charge Upgrades!")
+	if first_boss_clear:
+		var unlocked_mirror_names: Array[String] = []
+		for msk in DataRegistry.MIRROR_TREE_SKILLS:
+			if String(msk.get("requires_boss", "")) == boss_id:
+				unlocked_mirror_names.append(String(msk["name"]))
+		if not unlocked_mirror_names.is_empty():
+			new_unlocks.append("Mirror of Galadriel Unlocked: %s!" % ", ".join(unlocked_mirror_names))
 
 	var unlocked_heroes: Array = SaveManager.current_save.get("unlocked_heroes", [])
 	for hid in def.get("unlock_heroes", []):
@@ -1325,7 +1331,7 @@ func trigger_nearby_interaction() -> void:
 		elif ctype == "power_relic" or ctype == "power_drop":
 			var found_p: Dictionary = data.get("power", {})
 			if found_p.is_empty():
-				found_p = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")))
+				found_p = RunCatalog.pick_random_cast_power(String(hero.equipped_cast_power.get("id", "")), act_index)
 			var src_lbl := "MINI-BOSS RELIC DROP" if ctype == "power_drop" else "ANCIENT CHAMBER DISCOVERY"
 			offer_cast_power(found_p, src_lbl)
 	elif ptype == "door":
@@ -1368,7 +1374,7 @@ func resolve_cast_power_choice(accept: bool, new_power: Dictionary = {}) -> void
 func open_boon_draft(giver_override: Dictionary = {}) -> void:
 	var w_group := String(hero.weapon_data.get("group", "swords"))
 	var giver_id := String(giver_override.get("id", ""))
-	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id, hero.equipped_cast_power)
+	var draft := RunCatalog.generate_boon_draft(w_group, active_boons, float(hero.mods.get("rarity_bonus", 0.0)), giver_id, hero.equipped_cast_power, act_index)
 	set_run_paused(true)
 	GameEvents.boon_draft_requested.emit(draft["giver"], draft["choices"])
 

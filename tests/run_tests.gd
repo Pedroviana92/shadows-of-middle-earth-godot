@@ -377,22 +377,24 @@ func _run_all_tests() -> void:
 	run._process(0.15)
 	bor.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert("boromir" in save_mgr.current_save["unlocked_heroes"], "Defeating Boromir unlocks Hero: Boromir")
-	_assert(data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[3]) and data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[4]), "Defeating Act I Boss unlocks Area Attacks & Charge Attacks upgrades in Galadriel's Shrine")
-	var unlocked_wep_chg := true
-	for sk_w in data_reg.get_hero_mirror_skills("legolas", "special_charges"):
-		if not data_reg.is_mirror_skill_unlocked(sk_w):
-			unlocked_wep_chg = false
-	_assert(unlocked_wep_chg, "Defeating Act I Boss unlocks Weapon Charge Upgrades (Extra Arrows, Super Arrow, Super Bolts, Magic Arrows)")
-	# Verify Extra Arrows, Super Arrow, Super Bolts & Magic Arrow weapon upgrades fire cleanly!
-	save_mgr.set_hero_skill_rank("legolas", "wep_extra_arrows", 2)
-	save_mgr.set_hero_skill_rank("legolas", "wep_super_arrow", 2)
-	save_mgr.set_hero_skill_rank("legolas", "wep_super_bolts", 2)
-	save_mgr.set_hero_skill_rank("legolas", "wep_magic_arrow", 2)
-	var upg_mods: Dictionary = RunCatalog.create_base_run_mods("legolas", data_reg.get_hero_mirror_totals("legolas"), 0)
-	run.hero.apply_loadout("legolas", "bow", upg_mods)
-	run.projectile_mgr.clear_all()
-	run.hero._perform_charged_attack()
-	_assert(run.projectile_mgr.projectiles.size() >= 3 and run.hero.max_weapon_charges >= 2, "Post-Boss-1 Weapon Charges unleash Super Arrow + flanking Magic Arrows (%d projectiles)" % run.projectile_mgr.projectiles.size())
+	_assert("shield_sword" in save_mgr.current_save["unlocked_weapons"] and "axe" in save_mgr.current_save["unlocked_weapons"], "Defeating Act I Boss unlocks Blade & Shield and Battle-Axe")
+	_assert(data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[3]) and data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[4]), "Defeating Act I Boss opens Area Attacks & Charge Attacks categories in Galadriel's Shrine")
+	var post_b1_unlocked := 0
+	var special_arrows_still_locked := true
+	for sk_all in data_reg.MIRROR_TREE_SKILLS:
+		if data_reg.is_mirror_skill_unlocked(sk_all):
+			post_b1_unlocked += 1
+		if String(sk_all["id"]) in ["wep_magic_arrow", "wep_super_arrow", "wep_super_bolts", "wep_extra_arrows"] and data_reg.is_mirror_skill_unlocked(sk_all):
+			special_arrows_still_locked = false
+	_assert(post_b1_unlocked == 12 and special_arrows_still_locked, "After Boss 1, only Tier 1 Mirror skills unlock (12/21) — Special Arrows & Extra Arrows stay locked for later Acts")
+	# Verify Act I Boon Draft never offers Act III multi-arrow spreads (bow_fan / magic_tribolt)!
+	var act1_boon_safe := true
+	for _chk in range(16):
+		var d1 := RunCatalog.generate_boon_draft("bows", [], 0.0, "", {}, 0)
+		for ch in d1["choices"]:
+			if String(ch.get("id", "")) in ["moveset_bow_fan", "moveset_bow_twin", "spec_cataclysm"]:
+				act1_boon_safe = false
+	_assert(act1_boon_safe, "Act I Valar Boon Draft blocks late-game multi-arrow & cataclysm boons")
 	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible and run.pending_auto_boon_timer > 0.0, "Defeating Boromir triggers boss celebration banner & auto Victory Boon")
 	run.pending_auto_boon_timer = 0.0
 	run_ui.cel_panel.visible = false
@@ -405,6 +407,14 @@ func _run_all_tests() -> void:
 	naz._physics_process(0.016)
 	_assert(run.active_bosses.size() == 3, "Nazgûl splits into 3 animated Ringwraiths")
 	naz.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
+	var magic_arr_u := false
+	var super_arr_still_locked := true
+	for sk_n in data_reg.MIRROR_TREE_SKILLS:
+		if String(sk_n["id"]) == "wep_magic_arrow" and data_reg.is_mirror_skill_unlocked(sk_n):
+			magic_arr_u = true
+		if String(sk_n["id"]) in ["wep_super_arrow", "wep_super_bolts", "wep_extra_arrows"] and data_reg.is_mirror_skill_unlocked(sk_n):
+			super_arr_still_locked = false
+	_assert(magic_arr_u and super_arr_still_locked and "twin_daggers" in save_mgr.current_save["unlocked_weapons"], "Defeating Act II Boss (Nazgûl) unlocks Twin Blades, War-Spear & Elven Magic Arrows (Super/Extra Arrows still locked)")
 
 	run.start_chamber(2, 4, "boss")
 	var sar: CharacterBody2D = run.active_bosses[0]
@@ -418,7 +428,15 @@ func _run_all_tests() -> void:
 	run._process(0.016)
 	_assert(not sar.shield_immune, "Slaying Uruk guards shatters Saruman's barrier")
 	sar.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
-	_assert("gandalf" in save_mgr.current_save["unlocked_heroes"], "Defeating Saruman unlocks Hero: Gandalf")
+	_assert("gandalf" in save_mgr.current_save["unlocked_heroes"] and "greatbow" in save_mgr.current_save["unlocked_weapons"] and "fire_shortbow" in save_mgr.current_save["unlocked_weapons"], "Defeating Act III Boss (Saruman) unlocks Gandalf & Special Weapons (Greatbow, Explosive Bow, War Sabre, Staff)")
+	var super_munitions_u := true
+	var extra_arr_still_locked := true
+	for sk_s in data_reg.MIRROR_TREE_SKILLS:
+		if String(sk_s["id"]) in ["wep_super_arrow", "wep_super_bolts"] and not data_reg.is_mirror_skill_unlocked(sk_s):
+			super_munitions_u = false
+		if String(sk_s["id"]) == "wep_extra_arrows" and data_reg.is_mirror_skill_unlocked(sk_s):
+			extra_arr_still_locked = false
+	_assert(super_munitions_u and extra_arr_still_locked, "Defeating Saruman unlocks Super Arrows & Super Siege Bolts while Volley Quiver (Extra Arrows) stays locked until Sauron")
 
 	run.start_chamber(3, 4, "boss")
 	var sau: CharacterBody2D = run.active_bosses[0]
@@ -428,6 +446,21 @@ func _run_all_tests() -> void:
 	_assert(sau.invisible_timer > 0.0, "Sauron slips on The One Ring stealth")
 	sau.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert(run.run_over and bool(save_mgr.current_save["one_ring_unlocked"]), "Defeating Sauron finishes run & unlocks The One Ring")
+	var extra_arr_u := false
+	for sk_f in data_reg.MIRROR_TREE_SKILLS:
+		if String(sk_f["id"]) == "wep_extra_arrows" and data_reg.is_mirror_skill_unlocked(sk_f):
+			extra_arr_u = true
+	_assert(extra_arr_u, "Defeating Act IV Boss (Sauron) unlocks endgame capstone Volley Quiver (Extra Arrows)")
+	# Verify Weapon Charges (Extra Arrows, Super Arrow, Super Bolts & Magic Arrow) fire cleanly with balanced multi-shot!
+	save_mgr.set_hero_skill_rank("legolas", "wep_extra_arrows", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_super_arrow", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_super_bolts", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_magic_arrow", 2)
+	var upg_mods: Dictionary = RunCatalog.create_base_run_mods("legolas", data_reg.get_hero_mirror_totals("legolas"), 0)
+	run.hero.apply_loadout("legolas", "bow", upg_mods)
+	run.projectile_mgr.clear_all()
+	run.hero._perform_charged_attack()
+	_assert(run.projectile_mgr.projectiles.size() >= 3 and run.hero.max_weapon_charges >= 2, "Endgame Weapon Charges unleash Super Arrow + flanking Magic Arrows (%d projectiles)" % run.projectile_mgr.projectiles.size())
 	_assert(run_ui.current_modal_kind == "summary", "Victory Summary Modal opens cleanly")
 
 	# Verify Eye of Sauron Player Death Cinematic before Return to Rivendell Summary!
