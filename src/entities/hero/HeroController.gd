@@ -64,6 +64,10 @@ var charge_time: float = 0.0
 var charge_required: float = 0.50
 var charge_ready: bool = false
 var charge_pinged: bool = false
+var weapon_charges: int = 0
+var max_weapon_charges: int = 0
+var weapon_charge_regen: float = 0.0
+var shot_counter: int = 0
 
 var special_anim: Dictionary = {}
 var pending_specials: Array[Dictionary] = []
@@ -153,6 +157,11 @@ static func create_default_mods() -> Dictionary:
 		"kill_heal": 0.0,
 		"thorns_dmg": 0.0,
 		"bonus_projectiles": 0,
+		"super_arrow_charges": 0,
+		"super_arrow_dmg_mult": 1.0,
+		"super_bolt_radius": 0.0,
+		"super_bolt_dmg_mult": 1.0,
+		"magic_arrow_dmg": 0.0,
 		"weapon_moveset": "",
 		"special_moveset": "",
 	}
@@ -189,6 +198,14 @@ func apply_loadout(hero_id: String, weapon_id: String, run_mods: Dictionary = {}
 	dash_max_cd = float(hero_data["dash_cd"])
 	special_anim = {}
 	pending_specials.clear()
+	max_weapon_charges = int(mods.get("super_arrow_charges", 0))
+	if float(mods.get("super_bolt_radius", 0.0)) > 0.0:
+		max_weapon_charges = maxi(max_weapon_charges, 2)
+	if float(mods.get("magic_arrow_dmg", 0.0)) > 0.0:
+		max_weapon_charges = maxi(max_weapon_charges, 2)
+	weapon_charges = max_weapon_charges
+	weapon_charge_regen = 0.0
+	shot_counter = 0
 
 	if vfx_layer != null:
 		vfx_layer.spawn_shockwave(global_position, 82.0, hero_data["color"], 0.36, 5.0)
@@ -229,6 +246,11 @@ func _physics_process(delta: float) -> void:
 	ring_cd = maxf(0.0, ring_cd - delta)
 	flash_timer = maxf(0.0, flash_timer - delta)
 	r_stick_hold_timer = maxf(0.0, r_stick_hold_timer - delta)
+	if max_weapon_charges > 0 and weapon_charges < max_weapon_charges:
+		weapon_charge_regen += delta
+		if weapon_charge_regen >= 2.8:
+			weapon_charge_regen = 0.0
+			weapon_charges += 1
 	if hitstun_timer > 0.0:
 		hitstun_timer = maxf(0.0, hitstun_timer - delta)
 
@@ -586,8 +608,14 @@ func _perform_primary_attack() -> void:
 
 	if grp == "bows":
 		AudioManager.play_sfx("bow", 0.08)
+		shot_counter += 1
 		var count := 3 if w_move == "bow_fan" else (2 if wid == "fire_shortbow" or w_move == "bow_twin" else 1)
-		count += int(mods.get("bonus_projectiles", 0))
+		count += maxi(int(mods.get("bonus_projectiles", 0)), int(mods.get("extra_proj", 0)))
+		var fire_super_arrow: bool = int(mods.get("super_arrow_charges", 0)) > 0 and weapon_charges > 0 and (shot_counter % 4 == 0)
+		var fire_super_bolt: bool = float(mods.get("super_bolt_radius", 0.0)) > 0.0 and weapon_charges > 0 and (shot_counter % 4 == 2)
+		var fire_magic_arrow: bool = float(mods.get("magic_arrow_dmg", 0.0)) > 0.0 and (shot_counter % 3 == 0)
+		if fire_super_arrow or fire_super_bolt:
+			weapon_charges = maxi(0, weapon_charges - 1)
 		for i in range(count):
 			var off := (float(i) - float(count - 1) * 0.5) * 0.14
 			if proj_manager != null:
@@ -612,10 +640,41 @@ func _perform_primary_attack() -> void:
 					"chill": float(mods.get("chill_duration", 0.0)),
 					"burn_dps": float(mods.get("burn_dps", 0.0)),
 				})
+		if fire_super_arrow and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 26.0,
+				"angle": aim_angle, "speed": 1060.0, "damage": dmg * 1.65 * float(mods.get("super_arrow_dmg_mult", 1.0)),
+				"color": Color("#fde047"), "accent": Color.WHITE, "shape": "arrow", "pierce": 6,
+				"radius": 15.0, "life": 1.15, "force_crit": true, "hitstun": 0.34, "hitstop": 0.052, "knockback": 310.0, "poise_dmg": 70.0, "shake": 6.5,
+			})
+			if vfx_layer != null:
+				vfx_layer.spawn_text(global_position + Vector2(0, -58), "SUPER ARROW!", Color("#fde047"), 13, true)
+		elif fire_super_bolt and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 26.0,
+				"angle": aim_angle, "speed": 840.0, "damage": dmg * 1.55 * float(mods.get("super_bolt_dmg_mult", 1.0)),
+				"color": Color("#fb923c"), "accent": Color("#fef08a"), "shape": "arrow", "pierce": 2,
+				"explosive_radius": 68.0 + float(mods.get("super_bolt_radius", 0.0)), "radius": 14.0, "life": 1.05,
+				"hitstun": 0.30, "hitstop": 0.048, "knockback": 290.0, "poise_dmg": 62.0, "shake": 6.0, "burn_dps": 14.0,
+			})
+			if vfx_layer != null:
+				vfx_layer.spawn_text(global_position + Vector2(0, -58), "SUPER BOLT!", Color("#fb923c"), 13, true)
+		if fire_magic_arrow and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+				"angle": aim_angle + 0.08, "speed": 720.0, "damage": dmg * 0.85 + float(mods.get("magic_arrow_dmg", 0.0)),
+				"color": Color("#7dd3fc"), "accent": Color.WHITE, "shape": "arrow", "homing": true, "pierce": 2,
+				"radius": 12.0, "life": 1.1, "chill": maxf(1.8, float(mods.get("chill_duration", 0.0))),
+				"hitstun": 0.18, "hitstop": 0.028, "knockback": 165.0, "poise_dmg": 28.0, "shake": 3.0,
+			})
 	elif grp == "magic":
 		AudioManager.play_sfx("magic", 0.1, -8.0)
+		shot_counter += 1
 		var count := 3 if w_move == "magic_tribolt" else 1
-		count += int(mods.get("bonus_projectiles", 0))
+		count += maxi(int(mods.get("bonus_projectiles", 0)), int(mods.get("extra_proj", 0)))
+		var fire_super_bolt_m: bool = float(mods.get("super_bolt_radius", 0.0)) > 0.0 and weapon_charges > 0 and (shot_counter % 4 == 0)
+		if fire_super_bolt_m:
+			weapon_charges = maxi(0, weapon_charges - 1)
 		for i in range(count):
 			var off := (float(i) - float(count - 1) * 0.5) * 0.18
 			if proj_manager != null:
@@ -624,20 +683,20 @@ func _perform_primary_attack() -> void:
 					"pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
 					"angle": aim_angle + off,
 					"speed": 620.0,
-					"damage": dmg * (0.72 if count > 1 else 1.0),
-					"color": col,
+					"damage": dmg * (0.72 if count > 1 else 1.0) * (float(mods.get("super_bolt_dmg_mult", 1.0)) if fire_super_bolt_m else 1.0),
+					"color": Color("#fb923c") if fire_super_bolt_m else col,
 					"accent": Color.WHITE,
 					"shape": "orb",
 					"homing": true,
 					"pierce": 2 if wid == "starlight" else 1,
-					"explosive_radius": 76.0 if w_move == "magic_nova" else 0.0,
-					"radius": 11.0,
+					"explosive_radius": (72.0 + float(mods.get("super_bolt_radius", 0.0))) if fire_super_bolt_m else (76.0 if w_move == "magic_nova" else 0.0),
+					"radius": 13.0 if fire_super_bolt_m else 11.0,
 					"life": 1.0,
-					"hitstun": 0.15,
-					"hitstop": 0.022,
-					"knockback": 135.0,
-					"poise_dmg": 22.0,
-					"shake": 2.4,
+					"hitstun": 0.24 if fire_super_bolt_m else 0.15,
+					"hitstop": 0.040 if fire_super_bolt_m else 0.022,
+					"knockback": 220.0 if fire_super_bolt_m else 135.0,
+					"poise_dmg": 46.0 if fire_super_bolt_m else 22.0,
+					"shake": 4.8 if fire_super_bolt_m else 2.4,
 					"chill": maxf(2.0 if wid == "starlight" else 0.0, float(mods.get("chill_duration", 0.0))),
 					"burn_dps": float(mods.get("burn_dps", 0.0)),
 				})
@@ -647,18 +706,23 @@ func _perform_primary_attack() -> void:
 			_hit_enemies_arc(global_position, aim_angle, 118.0, 2.0, dmg, col, "attack")
 	else:
 		AudioManager.play_sfx("slash", 0.1)
-		var rng := float(weapon_data["attack_range"]) * (1.22 if w_move == "sword_whirlwind" else 1.0)
+		var area_b: float = float(mods.get("special_area_mult", 1.0))
+		var rng := float(weapon_data["attack_range"]) * (1.22 if w_move == "sword_whirlwind" else 1.0) * lerpf(1.0, area_b, 0.55)
 		var spread := TAU * 0.96 if w_move == "sword_whirlwind" else (2.25 if combo_step == 2 else 1.85)
 		if vfx_layer != null:
 			vfx_layer.spawn_grand_slash(global_position, aim_angle, rng, spread, col, Color.WHITE, 0.22, 1.0 if combo_step % 2 == 0 else -1.0)
 		_hit_enemies_arc(global_position, aim_angle, rng + 18.0, spread, dmg, col, "attack")
-		# Scimitar & Sword Waves launch visible piercing wind-crescents!
-		if (wid == "scimitar" or w_move == "sword_waves") and proj_manager != null:
-			proj_manager.spawn_projectile({
-				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
-				"angle": aim_angle, "speed": 690.0, "damage": dmg * 0.65,
-				"color": col, "accent": Color.WHITE, "shape": "crescent", "pierce": 3, "radius": 14.0, "life": 0.62,
-			})
+		# Extra Arrows/Waves upgrade also unleashes crescent waves on melee combo finishers!
+		var extra_w := maxi(int(mods.get("bonus_projectiles", 0)), int(mods.get("extra_proj", 0)))
+		if (wid == "scimitar" or w_move == "sword_waves" or (extra_w > 0 and combo_step == 2)) and proj_manager != null:
+			var w_cnt := 1 + (extra_w if (wid == "scimitar" or w_move == "sword_waves") else maxi(0, extra_w - 1))
+			for wi in range(w_cnt):
+				var w_off := (float(wi) - float(w_cnt - 1) * 0.5) * 0.18
+				proj_manager.spawn_projectile({
+					"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
+					"angle": aim_angle + w_off, "speed": 690.0, "damage": dmg * 0.65,
+					"color": col, "accent": Color.WHITE, "shape": "crescent", "pierce": 3, "radius": 14.0, "life": 0.62,
+				})
 		if w_move == "heavy_boomerang" and combo_step % 2 == 0 and proj_manager != null:
 			proj_manager.spawn_projectile({
 				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
@@ -677,22 +741,51 @@ func _perform_charged_attack() -> void:
 		camera_shake_cb.call(8.0)
 
 	var grp := String(weapon_data["group"])
+	var has_sa: bool = int(mods.get("super_arrow_charges", 0)) > 0
+	var has_sb: bool = float(mods.get("super_bolt_radius", 0.0)) > 0.0
+	var has_ma: bool = float(mods.get("magic_arrow_dmg", 0.0)) > 0.0
+	var callout := "CHARGED STRIKE!"
 	if grp == "bows" or grp == "magic":
 		if proj_manager != null:
+			var sa_mult: float = float(mods.get("super_arrow_dmg_mult", 1.0)) if has_sa else 1.0
+			var sb_mult: float = float(mods.get("super_bolt_dmg_mult", 1.0)) if has_sb else 1.0
+			var exp_r: float = 95.0 + float(mods.get("super_bolt_radius", 0.0))
+			if has_sa:
+				callout = "SUPER ARROW!"
+			elif has_sb:
+				callout = "SUPER BOLT!"
 			proj_manager.spawn_projectile({
 				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
-				"angle": aim_angle, "speed": 960.0, "damage": dmg,
+				"angle": aim_angle, "speed": 1060.0 if has_sa else 960.0, "damage": dmg * sa_mult * sb_mult,
 				"color": col, "accent": Color.WHITE, "shape": "arrow" if grp == "bows" else "orb",
-				"pierce": 5, "explosive_radius": 95.0, "radius": 14.0, "life": 1.05, "force_crit": true,
+				"pierce": 8 if has_sa else 5, "explosive_radius": exp_r, "radius": 16.0 if has_sa else 14.0, "life": 1.15, "force_crit": true,
+				"hitstun": 0.36, "hitstop": 0.058, "knockback": 320.0, "poise_dmg": 78.0, "shake": 7.5,
 			})
+			if has_ma:
+				callout = "MAGIC SUPER ARROW!" if has_sa else "MAGIC ARROW!"
+				for mi in [-0.22, 0.22]:
+					proj_manager.spawn_projectile({
+						"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 24.0,
+						"angle": aim_angle + mi, "speed": 760.0, "damage": dmg * 0.55 + float(mods.get("magic_arrow_dmg", 0.0)),
+						"color": Color("#7dd3fc"), "accent": Color.WHITE, "shape": "arrow", "homing": true, "pierce": 3,
+						"radius": 12.0, "life": 1.15, "chill": maxf(2.2, float(mods.get("chill_duration", 0.0))),
+					})
 	else:
+		var c_rad := 152.0 * float(mods.get("special_area_mult", 1.0))
 		if vfx_layer != null:
-			vfx_layer.spawn_grand_slash(global_position, aim_angle, 152.0, TAU * 0.95, col, Color.WHITE, 0.34, 1.0)
-			vfx_layer.spawn_shockwave(global_position, 152.0, col, 0.36, 6.0)
-		_hit_enemies_area(global_position, 168.0, dmg, col, "charged", true, 260.0, 0.5)
+			vfx_layer.spawn_grand_slash(global_position, aim_angle, c_rad, TAU * 0.95, col, Color.WHITE, 0.34, 1.0)
+			vfx_layer.spawn_shockwave(global_position, c_rad, col, 0.36, 6.0)
+		_hit_enemies_area(global_position, c_rad + 16.0, dmg, col, "charged", true, 260.0, 0.5)
+		if (has_sa or has_sb or has_ma) and proj_manager != null:
+			proj_manager.spawn_projectile({
+				"team": "player", "pos": global_position + Vector2.from_angle(aim_angle) * 28.0,
+				"angle": aim_angle, "speed": 840.0, "damage": dmg * 0.72,
+				"color": Color("#7dd3fc") if has_ma else col, "accent": Color.WHITE, "shape": "crescent",
+				"pierce": 5, "explosive_radius": float(mods.get("super_bolt_radius", 0.0)), "radius": 16.0, "life": 0.85,
+			})
 
 	if vfx_layer != null:
-		vfx_layer.spawn_text(global_position + Vector2(0, -60), "CHARGED STRIKE!", col, 15, true)
+		vfx_layer.spawn_text(global_position + Vector2(0, -60), callout, col, 15, true)
 
 
 func equip_cast_power(power: Dictionary) -> void:
@@ -985,7 +1078,7 @@ func get_weapon_impact_profile(source: String, is_crit: bool) -> Dictionary:
 
 
 func _apply_hit_to_target(en: Node, dmg: float, col: Color, source: String, force_crit: bool, kb: float, stun: float) -> void:
-	var crit_chance := float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]) + float(mods.get("crit_chance", 0.0))
+	var crit_chance := clampf(float(hero_data["crit_chance"]) + float(weapon_data["crit_chance"]) + float(affinity_data.get("crit_bonus", 0.0)) + float(mods.get("crit_chance", 0.0)), 0.02, 0.95)
 	var is_crit := force_crit or ring_active or randf() < crit_chance
 	var prof := get_weapon_impact_profile(source, is_crit)
 	var is_priority := is_crit or source in ["charged", "special"] or combo_step == 2

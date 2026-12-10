@@ -13,6 +13,51 @@ const COL_INK_MUTED := Color("#5c4028")
 
 static var _uncial_font: Font = null
 static var _cinzel_font: Font = null
+static var _active_modal_root: Control = null
+
+
+static func set_active_modal_root(node: Control) -> void:
+	_active_modal_root = node
+
+
+static func clear_active_modal_root(node: Control = null) -> void:
+	if node == null or _active_modal_root == node:
+		_active_modal_root = null
+
+
+static func get_active_modal_root() -> Control:
+	if _active_modal_root != null and is_instance_valid(_active_modal_root) and _active_modal_root.is_inside_tree() and _active_modal_root.is_visible_in_tree():
+		return _active_modal_root
+	return null
+
+
+static func collect_focusable_buttons(root_node: Node) -> Array[Button]:
+	var out: Array[Button] = []
+	_collect_buttons_rec(root_node, out)
+	return out
+
+
+static func _collect_buttons_rec(node: Node, out: Array[Button]) -> void:
+	if node == null:
+		return
+	if node is Control and not (node as Control).visible:
+		return
+	if node is Button:
+		var b: Button = node
+		if b.visible and not b.disabled and b.focus_mode != Control.FOCUS_NONE and b.is_visible_in_tree():
+			out.append(b)
+	for child in node.get_children():
+		_collect_buttons_rec(child, out)
+
+
+static func ensure_control_visible_in_scrolls(ctrl: Control) -> void:
+	if ctrl == null or not is_instance_valid(ctrl):
+		return
+	var cur: Node = ctrl.get_parent()
+	while cur != null:
+		if cur is ScrollContainer:
+			(cur as ScrollContainer).ensure_control_visible(ctrl)
+		cur = cur.get_parent()
 
 
 static func get_tolkien_font() -> Font:
@@ -161,12 +206,15 @@ static func style_button(btn: Button, primary: bool = false, border_col: Color =
 		6, 10
 	)
 	var focus_sb := make_panel(
-		Color("#e0aa3e") if primary else Color(0.18, 0.22, 0.34, 0.98),
-		Color("#fff7cc") if primary else Color("#fde047"),
+		Color("#e5b142") if primary else Color(0.20, 0.24, 0.38, 0.99),
+		Color("#fff9d6") if primary else Color("#fde047"),
 		6, 10
 	)
 	focus_sb.set_border_width_all(3)
+	focus_sb.shadow_color = Color("#fde047", 0.55)
+	focus_sb.shadow_size = 10
 	var disabled_sb := make_panel(Color(0.07, 0.08, 0.12, 0.65), Color(0.3, 0.34, 0.42, 0.35), 6, 10)
+	btn.focus_mode = Control.FOCUS_ALL
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", hover)

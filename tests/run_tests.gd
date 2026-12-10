@@ -118,11 +118,43 @@ func _run_all_tests() -> void:
 		hub.proj_manager._physics_process(0.016)
 	_assert(hub.training_dummy.hit_count > 0, "Arrow flew and struck TrainingDummy (%d hits)" % hub.training_dummy.hit_count)
 
-	# Test Hub Modals (including new Zero-Scroll Two-Column Hover Inspector panels!)
+	# Test Hub Modals + Controller Navigation in Galadriel's Shrine (even with 0 Mithril!)
 	for st_id in ["heroes", "weapons", "mirror", "codex", "one_ring", "controls"]:
 		hub_ui.open_station_modal(st_id)
 		_assert(hub_ui.modal_backdrop.visible, "Hub modal '%s' opens cleanly" % st_id)
 		hub_ui.close_modal()
+
+	# Verify Hero x Weapon Affinity Matrix (Non-mages penalized on Magic, Legolas/Boromir Bow mastery, Gimli Axe mastery!)
+	var aff_ara_wand: Dictionary = data_reg.get_weapon_affinity(data_reg.get_hero("aragorn"), "wand")
+	var aff_gan_wand: Dictionary = data_reg.get_weapon_affinity(data_reg.get_hero("gandalf"), "wand")
+	var aff_leg_bow: Dictionary = data_reg.get_weapon_affinity(data_reg.get_hero("legolas"), "bow")
+	var aff_bor_bow: Dictionary = data_reg.get_weapon_affinity(data_reg.get_hero("boromir"), "bow")
+	var aff_gim_axe: Dictionary = data_reg.get_weapon_affinity(data_reg.get_hero("gimli"), "axe")
+	_assert(String(aff_ara_wand["tier"]) == "mismatch" and float(aff_ara_wand["dmg_mult"]) < 0.65, "Non-mage Aragorn using Magic Wand suffers steep base damage penalty (×%.2f)" % float(aff_ara_wand["dmg_mult"]))
+	_assert(String(aff_gan_wand["tier"]) == "signature" and float(aff_gan_wand["dmg_mult"]) > 1.15, "Mage Gandalf using Magic Wand gains Master Affinity (×%.2f)" % float(aff_gan_wand["dmg_mult"]))
+	_assert(String(aff_leg_bow["tier"]) == "signature" and String(aff_bor_bow["tier"]) == "signature", "Both Legolas and Boromir have Master Bow Affinity")
+	_assert(String(aff_gim_axe["tier"]) == "signature", "Gimli has Master Axe Affinity")
+	hero.apply_loadout("aragorn", "wand")
+	var ara_wand_dmg: float = hero._compute_attack_dmg()
+	hero.apply_loadout("gandalf", "wand")
+	var gan_wand_dmg: float = hero._compute_attack_dmg()
+	_assert(ara_wand_dmg < gan_wand_dmg * 0.55, "Live combat damage reflects non-mage magic penalty (Aragorn %.1f vs Gandalf %.1f)" % [ara_wand_dmg, gan_wand_dmg])
+	hero.apply_loadout("legolas", "bow")
+
+	# Verify 6-Category Galadriel Shrine, Boss-1 Gating & Full Controller Navigation between Skills!
+	_assert(data_reg.MIRROR_CATEGORIES.size() == 6, "Mirror of Galadriel organized into 6 skill categories")
+	_assert(not data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[3]) and not data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[4]), "Area Attacks & Charge Attacks upgrades are locked before defeating Act I Boss")
+	hub_ui.open_mirror_modal()
+	var idm_ctrl: Node = root.get_node("InputDeviceManager")
+	var btns_m: Array = UITheme.collect_focusable_buttons(hub_ui.modal_backdrop)
+	_assert(btns_m.size() >= 10, "All Mirror of Galadriel skill & tab buttons are controller-focusable even at 0 Mithril (%d focusable)" % btns_m.size())
+	var f1: Button = idm_ctrl.navigate_ui_focus(Vector2.RIGHT, hub_ui.modal_backdrop)
+	var f2: Button = idm_ctrl.navigate_ui_focus(Vector2.RIGHT, hub_ui.modal_backdrop)
+	_assert(f1 != null and f2 != null and f1 != f2, "Controller D-Pad/Stick smoothly moves focus across Galadriel Shrine skills")
+	var prev_cat: String = hub_ui.active_mirror_category
+	events.ui_tab_step_requested.emit(1)
+	_assert(hub_ui.active_mirror_category != prev_cat, "Controller L1/R1 (LB/RB) cycles Galadriel Shrine skill categories cleanly")
+	hub_ui.close_modal()
 
 	print("\n=== 3. EMBARK INTO 2D ACT I DUNGEON, IMPACT FEEL & HADES HUD ===")
 	hub_ui._handle_embark_click()
@@ -251,6 +283,7 @@ func _run_all_tests() -> void:
 		run.trigger_nearby_interaction()
 		var cache_rewarded: bool = bool(run.caches[non_power_idx].get("opened", false)) and (run.gold > gold_before or run.hero.hp > hp_before or run.hero.max_hp > max_hp_before or run.hero.shield > shield_before or run.mithril_earned > mithril_before)
 		_assert(cache_rewarded, "Investigating curious room object ('%s') opens and grants reward" % String(run.caches[non_power_idx].get("label", "")))
+		_assert(run_ui.item_popup_wrap.visible and run_ui.item_popup_max <= 2.0, "Acquiring an item triggers animated center-screen notification (%.2fs <= 2.0s)" % run_ui.item_popup_max)
 
 	# Clear Wave -> Celebration Banner + Fireworks -> Mystery Exit Doors (NO Spoilers!) -> Auto-Open Parchment Scroll Boon Draft
 	run.pending_waves.clear()
@@ -300,6 +333,15 @@ func _run_all_tests() -> void:
 	var bought: bool = run.buy_shop_item(RunCatalog.SHIRE_SHOP_ITEMS[3])
 	_assert(bought, "Merry & Pippin Supply Cart purchase succeeds")
 
+	# Verify Pre-Boss Guaranteed Merry & Pippin / Frodo Respite when player skipped both in Chambers 1 & 2!
+	run.visited_hobbit_this_act = false
+	run.visited_shop_this_act = false
+	run.start_chamber(0, 3, "combat")
+	run._spawn_exit_doors()
+	_assert(run.doors.size() == 1 and String(run.doors[0]["target_kind"]) in ["shop", "hobbit"], "After Chamber 3 with no prior camp/shop, guarantees Merry & Pippin or Frodo before Boss (%s)" % String(run.doors[0]["target_kind"]))
+	run.start_chamber(0, 3, String(run.doors[0]["target_kind"]))
+	_assert(run.doors.size() == 1 and String(run.doors[0]["target_kind"]) == "boss", "Leaving guaranteed pre-boss Merry & Pippin/Frodo camp proceeds directly to Boss Chamber")
+
 	run.set_run_paused(true)
 	_assert(run_ui.current_modal_kind == "pause", "Pause & Build Inspector opens")
 	run.set_run_paused(false)
@@ -335,6 +377,22 @@ func _run_all_tests() -> void:
 	run._process(0.15)
 	bor.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert("boromir" in save_mgr.current_save["unlocked_heroes"], "Defeating Boromir unlocks Hero: Boromir")
+	_assert(data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[3]) and data_reg.is_mirror_category_unlocked(data_reg.MIRROR_CATEGORIES[4]), "Defeating Act I Boss unlocks Area Attacks & Charge Attacks upgrades in Galadriel's Shrine")
+	var unlocked_wep_chg := true
+	for sk_w in data_reg.get_hero_mirror_skills("legolas", "special_charges"):
+		if not data_reg.is_mirror_skill_unlocked(sk_w):
+			unlocked_wep_chg = false
+	_assert(unlocked_wep_chg, "Defeating Act I Boss unlocks Weapon Charge Upgrades (Extra Arrows, Super Arrow, Super Bolts, Magic Arrows)")
+	# Verify Extra Arrows, Super Arrow, Super Bolts & Magic Arrow weapon upgrades fire cleanly!
+	save_mgr.set_hero_skill_rank("legolas", "wep_extra_arrows", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_super_arrow", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_super_bolts", 2)
+	save_mgr.set_hero_skill_rank("legolas", "wep_magic_arrow", 2)
+	var upg_mods: Dictionary = RunCatalog.create_base_run_mods("legolas", data_reg.get_hero_mirror_totals("legolas"), 0)
+	run.hero.apply_loadout("legolas", "bow", upg_mods)
+	run.projectile_mgr.clear_all()
+	run.hero._perform_charged_attack()
+	_assert(run.projectile_mgr.projectiles.size() >= 3 and run.hero.max_weapon_charges >= 2, "Post-Boss-1 Weapon Charges unleash Super Arrow + flanking Magic Arrows (%d projectiles)" % run.projectile_mgr.projectiles.size())
 	_assert(run.celebration_timer > 0.0 and run_ui.cel_panel.visible and run.pending_auto_boon_timer > 0.0, "Defeating Boromir triggers boss celebration banner & auto Victory Boon")
 	run.pending_auto_boon_timer = 0.0
 	run_ui.cel_panel.visible = false
@@ -371,6 +429,14 @@ func _run_all_tests() -> void:
 	sau.take_hit(99999.0, true, Color.WHITE, "qa", 0.0)
 	_assert(run.run_over and bool(save_mgr.current_save["one_ring_unlocked"]), "Defeating Sauron finishes run & unlocks The One Ring")
 	_assert(run_ui.current_modal_kind == "summary", "Victory Summary Modal opens cleanly")
+
+	# Verify Eye of Sauron Player Death Cinematic before Return to Rivendell Summary!
+	run.run_over = false
+	run_ui._clear_modal()
+	run._on_hero_died()
+	_assert(run_ui.death_active and run_ui.death_overlay.visible, "Player death plays animated Eye of Sauron sequence before Defeat Summary")
+	run_ui._finish_death_cinematic()
+	_assert(not run_ui.death_active and run_ui.current_modal_kind == "summary", "Finishing Eye of Sauron cinematic opens Return to Rivendell Summary cleanly")
 
 	events.return_to_hub_requested.emit()
 	_assert(main_scene.hub_scene is Node2D and main_scene.run_scene == null, "Returning reloads 2D Rivendell Hub cleanly")

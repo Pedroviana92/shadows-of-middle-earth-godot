@@ -11,6 +11,8 @@ const HEROES: Array[Dictionary] = [
 		"default_weapon_id": "sword",
 		"signature_weapons": ["sword", "greatsword", "scimitar"],
 		"good_weapons": ["bow", "fire_shortbow", "shield_sword", "twin_daggers", "spear"],
+		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
+		"mismatch_note": "Martial Ranger — untrained in arcane staves & magic (-42% DMG)",
 		"passive_name": "Blood of Númenor",
 		"passive_desc": "Balanced ranger agility, +8% Armor, and supreme mastery of all swords.",
 		"lore": "Chieftain of the Dúnedain and rightful King of Gondor. Master of Andúril, Rohirrim sabres, and ranger blades.",
@@ -23,7 +25,9 @@ const HEROES: Array[Dictionary] = [
 		"unlocked_by_default": true, "unlock_hint": "Available from the beginning",
 		"default_weapon_id": "bow",
 		"signature_weapons": ["bow", "greatbow", "fire_shortbow", "twin_daggers"],
-		"good_weapons": ["sword", "spear", "starlight"],
+		"good_weapons": ["sword", "scimitar", "spear"],
+		"mismatch_weapons": ["wand", "staff_sword", "starlight", "axe", "hammer"],
+		"mismatch_note": "Woodland Archer — untrained in arcane magic & heavy brute weapons (-42% DMG)",
 		"passive_name": "Elven Grace",
 		"passive_desc": "Highest movement speed, rapid dash recovery, and +10% Crit Chance.",
 		"lore": "Keen-eyed Elven prince of the Woodland Realm. Unmatched with every bow and blindingly fast with twin white knives.",
@@ -37,6 +41,8 @@ const HEROES: Array[Dictionary] = [
 		"default_weapon_id": "sword",
 		"signature_weapons": ["axe", "hammer"],
 		"good_weapons": ["sword", "shield_sword", "greatsword"],
+		"mismatch_weapons": ["wand", "staff_sword", "starlight", "bow", "greatbow", "fire_shortbow"],
+		"mismatch_note": "Dwarven Warrior — untrained in arcane magic & bows (-42% DMG)",
 		"passive_name": "Dwarven Endurance",
 		"passive_desc": "High Max HP (148) and sturdy +18% Armor against all strikes.",
 		"lore": "Stout-hearted Dwarf warrior of Erebor. Heavily armored and relentless with Battle-Axes and Forge War-Hammers.",
@@ -48,8 +54,10 @@ const HEROES: Array[Dictionary] = [
 		"id": "gandalf", "name": "Gandalf", "title": "Mithrandir • Wielder of the Secret Fire",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Saruman in Isengard to unlock",
 		"default_weapon_id": "staff_sword",
-		"signature_weapons": ["wand", "staff_sword"],
-		"good_weapons": ["sword", "starlight", "greatsword"],
+		"signature_weapons": ["wand", "staff_sword", "starlight"],
+		"good_weapons": ["sword", "greatsword"],
+		"mismatch_weapons": ["axe", "hammer", "bow", "greatbow", "fire_shortbow"],
+		"mismatch_note": "Istari Wizard — untrained in Dwarven axes, hammers & bows (-42% DMG)",
 		"passive_name": "Ring of Fire (Narya)",
 		"passive_desc": "All Casts recharge 15% faster and magical arms deal heightened damage.",
 		"lore": "Maiar wizard of the Istari bearing Narya, Ring of Fire. Channels arcane mastery through Wands, Staves, and Glamdring.",
@@ -61,8 +69,10 @@ const HEROES: Array[Dictionary] = [
 		"id": "galadriel", "name": "Galadriel", "title": "Lady of Lothlórien",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Sauron in Mordor to unlock",
 		"default_weapon_id": "starlight",
-		"signature_weapons": ["starlight", "wand", "spear"],
-		"good_weapons": ["staff_sword", "greatbow", "bow"],
+		"signature_weapons": ["starlight", "wand", "staff_sword"],
+		"good_weapons": ["spear", "greatbow", "bow", "twin_daggers"],
+		"mismatch_weapons": ["axe", "hammer", "shield_sword", "greatsword"],
+		"mismatch_note": "Arcane Elven Lady — untrained in heavy brute iron weapons (-42% DMG)",
 		"passive_name": "Radiance of Valinor",
 		"passive_desc": "Swift gliding dash, +8% Crit Chance, and mastery over Starlight & Elven magic.",
 		"lore": "Keeper of Nenya, Ring of Adamant, and eldest of the Noldor in Middle-earth.",
@@ -74,11 +84,13 @@ const HEROES: Array[Dictionary] = [
 		"id": "boromir", "name": "Boromir", "title": "Captain of the White Tower",
 		"unlocked_by_default": false, "unlock_hint": "Defeat Corrupted Boromir at Amon Hen to unlock",
 		"default_weapon_id": "shield_sword",
-		"signature_weapons": ["shield_sword", "sword", "scimitar"],
-		"good_weapons": ["axe", "greatsword", "hammer", "spear"],
+		"signature_weapons": ["shield_sword", "sword", "bow", "greatbow"],
+		"good_weapons": ["fire_shortbow", "scimitar", "greatsword", "spear", "axe"],
+		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
+		"mismatch_note": "Captain of Gondor — untrained in arcane staves & magic (-42% DMG)",
 		"passive_name": "Bulwark of Gondor",
-		"passive_desc": "Highest vitality (152 HP) and +20% Armor for fearless frontline brawling.",
-		"lore": "Valiant son of Denethor and defender of Osgiliath. Unyielding with broadsword, Gondorian great shield, and war-horn.",
+		"passive_desc": "Highest vitality (152 HP), +20% Armor, and master of Gondorian blade, shield & bow.",
+		"lore": "Valiant son of Denethor and defender of Osgiliath. Unyielding with broadsword, Gondorian greatbow, and war-horn.",
 		"max_hp": 152, "move_speed": 292.0, "dash_dist": 175.0, "dash_cd": 0.62, "armor": 0.20, "crit_chance": 0.04,
 		"color": Color("#f2c76e"), "accent": Color("#e2e8f0"),
 		"sprite": "res://assets/sprites/heroes/boromir.png", "normal": "res://assets/sprites/heroes/boromir_n.png",
@@ -89,6 +101,8 @@ const HEROES: Array[Dictionary] = [
 		"default_weapon_id": "greatsword",
 		"signature_weapons": ["greatsword", "sword", "spear"],
 		"good_weapons": ["greatbow", "bow", "shield_sword", "scimitar"],
+		"mismatch_weapons": ["wand", "staff_sword", "starlight"],
+		"mismatch_note": "Númenórean King — untrained in arcane staves & magic (-42% DMG)",
 		"passive_name": "Sovereign Precision",
 		"passive_desc": "High +10% innate Critical Strike Chance and swift royal footwork.",
 		"lore": "Ancient Númenórean king who severed the One Ring from Sauron's hand with Narsil.",
@@ -190,83 +204,54 @@ const WEAPON_SYNERGIES: Dictionary = {
 	"hammer": {"tag": "Durin's Anvil", "note": "+22% Area Radius, +0.35s Stun & +20% Special DMG."},
 }
 
-# 56 Permanent Mirror of Galadriel Skills (8 impactful skills per hero!)
-# Each skill declares structured `effects` for 100% accurate Current -> Next Rank display & stat computation.
-const MIRROR_SKILLS: Dictionary = {
-	"aragorn": [
-		{"id": "athelas_lore", "name": "Athelas Healing Lore", "cat": "* SURVIVAL", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Starting Max HP", "per_rank": 18, "unit": " HP"}, {"label": "Heal Per Room", "per_rank": 6, "unit": " HP"}]},
-		{"id": "rangers_stride", "name": "Ranger's Stride", "cat": "! MOBILITY", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Move Speed", "per_rank": 7, "unit": "%"}, {"label": "Dash-Strike DMG", "per_rank": 25, "unit": "%"}]},
-		{"id": "line_of_elendil", "name": "Line of Elendil", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 30, "cost_step": 28, "effects": [{"label": "Attack & Special DMG", "per_rank": 12, "unit": "%"}, {"label": "Boss Damage", "per_rank": 8, "unit": "%"}]},
-		{"id": "anduril_charge", "name": "Flame of the West", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Charge Fill Speed", "per_rank": 20, "unit": "%"}, {"label": "Charged Strike DMG", "per_rank": 22, "unit": "%"}]},
-		{"id": "dunedain_ward", "name": "Dúnedain Battle-Ward", "cat": "[#] DEFENSE", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Shield Each Room", "per_rank": 14, "unit": ""}, {"label": "Damage Taken Reduced", "per_rank": 4, "unit": "%"}]},
-		{"id": "striders_precision", "name": "Strider's Precision", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 32, "cost_step": 34, "effects": [{"label": "Critical Chance", "per_rank": 5, "unit": "%"}, {"label": "Attack Speed", "per_rank": 8, "unit": "%"}]},
-		{"id": "heir_fortune", "name": "Blessing of Arwen", "cat": "* UTILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Starting Gold", "per_rank": 22, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 35, "unit": "%"}]},
-		{"id": "kings_resolve", "name": "King's Resolve", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Starting Max HP", "per_rank": 18, "unit": " HP"}]},
-	],
-	"legolas": [
-		{"id": "elven_sight", "name": "Keen Elven Sight", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Critical Chance", "per_rank": 6, "unit": "%"}, {"label": "Critical Damage", "per_rank": 22, "unit": "%"}]},
-		{"id": "woodland_wind", "name": "Wind of the Woodland", "cat": "! MOBILITY", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Attack Speed", "per_rank": 10, "unit": "%"}, {"label": "Move Speed", "per_rank": 7, "unit": "%"}]},
-		{"id": "galadhrim_grace", "name": "Grace of the Galadhrim", "cat": "! MOBILITY", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Dash & Cast Recharge", "per_rank": 10, "unit": "%"}, {"label": "Starting Max HP", "per_rank": 14, "unit": " HP"}]},
-		{"id": "mirkwood_draw", "name": "Swift Mirkwood Draw", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Charge Fill Speed", "per_rank": 24, "unit": "%"}, {"label": "Charged Strike DMG", "per_rank": 22, "unit": "%"}]},
-		{"id": "star_arrows", "name": "Arrows of the Stars", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 34, "cost_step": 38, "effects": [{"label": "Attack Damage", "per_rank": 12, "unit": "%"}, {"label": "Armor Shred", "per_rank": 18, "unit": "%"}], "milestone": "Rank 3 unlocks +1 Extra Projectile!"},
-		{"id": "silvan_vanguard", "name": "Silvan Mist Cloak", "cat": "[#] DEFENSE", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Shield Each Room", "per_rank": 14, "unit": ""}, {"label": "Heal Per Room", "per_rank": 5, "unit": " HP"}]},
-		{"id": "thranduil_treasury", "name": "Thranduil's Favor", "cat": "* UTILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Starting Gold", "per_rank": 22, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 35, "unit": "%"}]},
-		{"id": "lethal_volley", "name": "Lethal Volley", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Special & Cast DMG", "per_rank": 15, "unit": "%"}, {"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}]},
-	],
-	"gimli": [
-		{"id": "stone_heart", "name": "Stone-Heart of Erebor", "cat": "[#] DEFENSE", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Starting Max HP", "per_rank": 24, "unit": " HP"}, {"label": "Damage Taken Reduced", "per_rank": 5, "unit": "%"}]},
-		{"id": "mithril_mail", "name": "Dwarven Mithril Mail", "cat": "[#] DEFENSE", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Shield Each Room", "per_rank": 16, "unit": ""}, {"label": "Starting Gold", "per_rank": 20, "unit": "g"}]},
-		{"id": "mountain_breaker", "name": "Mountain Breaker", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 30, "cost_step": 28, "effects": [{"label": "Attack & Special DMG", "per_rank": 13, "unit": "%"}, {"label": "Armor Shred", "per_rank": 26, "unit": "%"}]},
-		{"id": "durins_anvil", "name": "Durin's Anvil Strike", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Charged Strike DMG", "per_rank": 24, "unit": "%"}, {"label": "Enemy Pushback", "per_rank": 18, "unit": "%"}]},
-		{"id": "khazad_rush", "name": "Dwarven Sprint", "cat": "! MOBILITY", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Move Speed", "per_rank": 8, "unit": "%"}, {"label": "Dash Explosion DMG", "per_rank": 18, "unit": ""}]},
-		{"id": "ale_and_valor", "name": "Feast of Glittering Caves", "cat": "* SURVIVAL", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Heal Per Kill", "per_rank": 3, "unit": " HP"}, {"label": "Heal Per Room", "per_rank": 7, "unit": " HP"}]},
-		{"id": "gloin_hoard", "name": "Glóin's Gold-Hoard", "cat": "* UTILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Starting Gold", "per_rank": 25, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 35, "unit": "%"}]},
-		{"id": "unbreakable_khazad", "name": "Unbreakable Khazâd", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Thorns Reflect DMG", "per_rank": 24, "unit": ""}]},
-	],
-	"gandalf": [
-		{"id": "keeper_of_narya", "name": "Keeper of Narya", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Fire Burn DPS", "per_rank": 10, "unit": "/s"}, {"label": "Attack Damage", "per_rank": 11, "unit": "%"}]},
-		{"id": "secret_fire", "name": "Secret Fire Mastery", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 28, "cost_step": 28, "effects": [{"label": "Special & Cast DMG", "per_rank": 15, "unit": "%"}]},
-		{"id": "istari_wisdom", "name": "Wisdom of the Istari", "cat": "* UTILITY", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Cast Recharge Speed", "per_rank": 11, "unit": "%"}, {"label": "Rare Boon Luck", "per_rank": 40, "unit": "%"}]},
-		{"id": "flame_of_udun_ward", "name": "Barrier of the Maiar", "cat": "[#] DEFENSE", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Shield Each Room", "per_rank": 16, "unit": ""}, {"label": "Starting Max HP", "per_rank": 16, "unit": " HP"}]},
-		{"id": "lightning_of_anor", "name": "Lightning of Anor", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 34, "cost_step": 36, "effects": [{"label": "Chain Lightning DMG", "per_rank": 16, "unit": ""}, {"label": "Charged Strike DMG", "per_rank": 20, "unit": "%"}]},
-		{"id": "shadowfax_haste", "name": "Haste of Shadowfax", "cat": "! MOBILITY", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Move Speed", "per_rank": 8, "unit": "%"}, {"label": "Dash Recharge Speed", "per_rank": 10, "unit": "%"}]},
-		{"id": "fireworks_pouch", "name": "Shire Coin & Wonder", "cat": "* UTILITY", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Starting Gold", "per_rank": 22, "unit": "g"}, {"label": "Boss Damage", "per_rank": 10, "unit": "%"}]},
-		{"id": "return_of_white", "name": "Return of the White", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Starting Max HP", "per_rank": 22, "unit": " HP"}]},
-	],
-	"galadriel": [
-		{"id": "mirrors_foresight", "name": "Mirror's Foresight", "cat": "* UTILITY", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Starting Gold", "per_rank": 25, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 45, "unit": "%"}]},
-		{"id": "nenya_frostlight", "name": "Nenya's Frostlight", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 28, "cost_step": 28, "effects": [{"label": "Attack & Cast DMG", "per_rank": 12, "unit": "%"}, {"label": "Frost Slow Duration", "per_rank": 1, "unit": "s"}]},
-		{"id": "star_radiance", "name": "Star-Glass Radiance", "cat": "! MOBILITY", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Dash Starlight Nova", "per_rank": 24, "unit": " DMG"}, {"label": "Dash Recharge Speed", "per_rank": 9, "unit": "%"}]},
-		{"id": "earendil_focus", "name": "Eärendil's Focus", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Charge Fill Speed", "per_rank": 22, "unit": "%"}, {"label": "Charged Strike DMG", "per_rank": 24, "unit": "%"}]},
-		{"id": "lorien_aegis", "name": "Aegis of Lothlórien", "cat": "[#] DEFENSE", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Shield Each Room", "per_rank": 18, "unit": ""}, {"label": "Damage Taken Reduced", "per_rank": 4, "unit": "%"}]},
-		{"id": "valinor_spark", "name": "Spark of Valinor", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Critical Chance", "per_rank": 5, "unit": "%"}, {"label": "Special Damage", "per_rank": 10, "unit": "%"}]},
-		{"id": "golden_wood_grace", "name": "Grace of the Golden Wood", "cat": "! MOBILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Move Speed", "per_rank": 7, "unit": "%"}, {"label": "Cast Recharge Speed", "per_rank": 10, "unit": "%"}]},
-		{"id": "undying_light", "name": "Undying Light", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Starting Max HP", "per_rank": 16, "unit": " HP"}]},
-	],
-	"boromir": [
-		{"id": "shield_osgiliath", "name": "Shield of Osgiliath", "cat": "[#] DEFENSE", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Starting Max HP", "per_rank": 22, "unit": " HP"}, {"label": "Damage Taken Reduced", "per_rank": 5, "unit": "%"}]},
-		{"id": "vanguard_bastion", "name": "Vanguard Bastion", "cat": "[#] DEFENSE", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Shield Each Room", "per_rank": 18, "unit": ""}, {"label": "Thorns Reflect DMG", "per_rank": 22, "unit": ""}]},
-		{"id": "white_tower_valor", "name": "Valor of the White Tower", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 30, "cost_step": 28, "effects": [{"label": "Attack & Special DMG", "per_rank": 13, "unit": "%"}, {"label": "Enemy Pushback", "per_rank": 18, "unit": "%"}]},
-		{"id": "horn_of_gondor_charge", "name": "Horn of Gondor", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Charged Strike DMG", "per_rank": 24, "unit": "%"}, {"label": "Armor Shred", "per_rank": 20, "unit": "%"}]},
-		{"id": "captain_charge", "name": "Captain's Blitz", "cat": "! MOBILITY", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Move Speed", "per_rank": 7, "unit": "%"}, {"label": "Dash-Strike DMG", "per_rank": 22, "unit": "%"}]},
-		{"id": "stewards_resolve", "name": "Steward's Recovery", "cat": "* SURVIVAL", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Heal Per Kill", "per_rank": 3, "unit": " HP"}, {"label": "Heal Per Room", "per_rank": 7, "unit": " HP"}]},
-		{"id": "minas_tirith_supply", "name": "Gondor War-Chest", "cat": "* UTILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Starting Gold", "per_rank": 22, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 35, "unit": "%"}]},
-		{"id": "last_stand", "name": "Last Stand of Gondor", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Boss Damage", "per_rank": 14, "unit": "%"}]},
-	],
-	"isildur": [
-		{"id": "heirs_ambition", "name": "Heir's Ambition", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 26, "cost_step": 26, "effects": [{"label": "Critical Chance", "per_rank": 6, "unit": "%"}, {"label": "Critical Damage", "per_rank": 24, "unit": "%"}]},
-		{"id": "bane_of_shadow", "name": "Bane of the Shadow", "cat": "[+] OFFENSE", "max_rank": 4, "base_cost": 28, "cost_step": 28, "effects": [{"label": "Boss Damage", "per_rank": 14, "unit": "%"}, {"label": "Attack Speed", "per_rank": 10, "unit": "%"}]},
-		{"id": "dunharrow_pact", "name": "Dunharrow Pact", "cat": "* SURVIVAL", "max_rank": 4, "base_cost": 24, "cost_step": 24, "effects": [{"label": "Heal Per Kill", "per_rank": 4, "unit": " HP"}, {"label": "Move Speed", "per_rank": 7, "unit": "%"}]},
-		{"id": "narsil_sunder", "name": "Sunderer of Mordor", "cat": "[+] OFFENSE", "max_rank": 3, "base_cost": 30, "cost_step": 32, "effects": [{"label": "Charged Strike DMG", "per_rank": 24, "unit": "%"}, {"label": "Attack Damage", "per_rank": 12, "unit": "%"}]},
-		{"id": "oathbreaker_dash", "name": "Phantom Stride", "cat": "! MOBILITY", "max_rank": 3, "base_cost": 28, "cost_step": 30, "effects": [{"label": "Dash Recharge Speed", "per_rank": 10, "unit": "%"}, {"label": "Spectral Dash Nova", "per_rank": 22, "unit": " DMG"}]},
-		{"id": "numenor_plate", "name": "Númenórean Plate", "cat": "[#] DEFENSE", "max_rank": 3, "base_cost": 26, "cost_step": 28, "effects": [{"label": "Starting Max HP", "per_rank": 18, "unit": " HP"}, {"label": "Shield Each Room", "per_rank": 14, "unit": ""}]},
-		{"id": "white_tree_boon", "name": "Sapling of the White Tree", "cat": "* UTILITY", "max_rank": 3, "base_cost": 24, "cost_step": 26, "effects": [{"label": "Starting Gold", "per_rank": 22, "unit": "g"}, {"label": "Rare Boon Luck", "per_rank": 40, "unit": "%"}]},
-		{"id": "sovereign_defiance", "name": "Sovereign's Defiance", "cat": "* SURVIVAL", "max_rank": 2, "base_cost": 75, "cost_step": 85, "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Special Damage", "per_rank": 16, "unit": "%"}]},
-	],
-}
+# Mirror of Galadriel — 6 Balanced Skill Categories (with Boss-1 Unlock Gating for Area Attacks, Charge Attacks & Weapon Charge Upgrades!)
+const MIRROR_CATEGORIES: Array[Dictionary] = [
+	{"id": "movement", "label": "Movement Speed", "short": "Move", "color": Color("#4ade80"), "requires_boss": "", "desc": "Swift footwork, rapid dodge recovery, and resilient chamber endurance."},
+	{"id": "attack_speed", "label": "Attack Speed", "short": "Atk Spd", "color": Color("#38bdf8"), "requires_boss": "", "desc": "Faster attack cadence, sharper critical precision, and smoother combo tempo."},
+	{"id": "attack_power", "label": "Attack Power", "short": "Power", "color": Color("#fbbf24"), "requires_boss": "", "desc": "Base strike might, critical severity, armor defense, and extra lives."},
+	{"id": "area_attacks", "label": "Area Attacks", "short": "Area", "color": Color("#f97316"), "requires_boss": "boromir", "desc": "Expanded cleave radius, shattering shockwaves, and fiery blast trails. (Unlocks after defeating Act I Boss)"},
+	{"id": "charge_attacks", "label": "Charge Attacks", "short": "Charge", "color": Color("#c084fc"), "requires_boss": "boromir", "desc": "Faster charge focus, devastating overcharged strikes, and boss poise break. (Unlocks after defeating Act I Boss)"},
+	{"id": "special_charges", "label": "Special & Weapon Charges", "short": "Special/Charges", "color": Color("#fde047"), "requires_boss": "", "desc": "Signature Special mastery plus Post-Boss-1 Weapon Charge Upgrades: Extra Arrows, Super Arrow, Super Bolts & Magic Arrows!"},
+]
+
+# Balanced Multi-Level Permanent Mirror Tree (19 Skills across 6 Categories, 5-6 gradual levels per skill so progression stays rewarding!)
+const MIRROR_TREE_SKILLS: Array[Dictionary] = [
+	# 1. MOVEMENT SPEED (Unlocked from start)
+	{"id": "mov_fleetfoot", "category": "movement", "cat": "MOVEMENT SPEED", "name": "Elven Fleetfoot", "max_rank": 6, "base_cost": 16, "cost_step": 14, "requires_boss": "", "desc": "Steadily improves walking speed and reduces Dash cooldown.", "effects": [{"label": "Move Speed", "per_rank": 3, "unit": "%"}, {"label": "Dash Recharge Speed", "per_rank": 3, "unit": "%"}]},
+	{"id": "mov_evasion", "category": "movement", "cat": "MOVEMENT SPEED", "name": "Ranger's Dash-Strike", "max_rank": 5, "base_cost": 20, "cost_step": 16, "requires_boss": "", "desc": "Empowers strikes immediately after dashing and bolsters starting vitality.", "effects": [{"label": "Dash-Strike DMG", "per_rank": 8, "unit": "%"}, {"label": "Starting Max HP", "per_rank": 8, "unit": " HP"}]},
+	{"id": "mov_recovery", "category": "movement", "cat": "MOVEMENT SPEED", "name": "Shadowfax Endurance", "max_rank": 5, "base_cost": 22, "cost_step": 18, "requires_boss": "", "desc": "Restores health and raises a protective barrier at the start of every chamber.", "effects": [{"label": "Heal Per Room", "per_rank": 3, "unit": " HP"}, {"label": "Shield Each Room", "per_rank": 5, "unit": ""}]},
+
+	# 2. ATTACK SPEED (Unlocked from start)
+	{"id": "spd_quicksilver", "category": "attack_speed", "cat": "ATTACK SPEED", "name": "Quicksilver Tempo", "max_rank": 6, "base_cost": 18, "cost_step": 15, "requires_boss": "", "desc": "Accelerates weapon swing & bow draw cadence across every weapon.", "effects": [{"label": "Attack Speed", "per_rank": 4, "unit": "%"}, {"label": "Critical Chance", "per_rank": 1, "unit": "%"}]},
+	{"id": "spd_cadence", "category": "attack_speed", "cat": "ATTACK SPEED", "name": "Relentless Cadence", "max_rank": 5, "base_cost": 22, "cost_step": 18, "requires_boss": "", "desc": "Tightens strike rhythm and accelerates Signature Special recovery.", "effects": [{"label": "Attack Speed", "per_rank": 3, "unit": "%"}, {"label": "Special Recharge Speed", "per_rank": 4, "unit": "%"}]},
+	{"id": "spd_reflex", "category": "attack_speed", "cat": "ATTACK SPEED", "name": "Keen Elven Reflexes", "max_rank": 5, "base_cost": 20, "cost_step": 16, "requires_boss": "", "desc": "Sharpens critical precision and attracts rarer Valar Blessings.", "effects": [{"label": "Critical Chance", "per_rank": 2, "unit": "%"}, {"label": "Rare Boon Luck", "per_rank": 12, "unit": "%"}]},
+
+	# 3. ATTACK POWER (Unlocked from start)
+	{"id": "pwr_might", "category": "attack_power", "cat": "ATTACK POWER", "name": "Númenórean Might", "max_rank": 6, "base_cost": 18, "cost_step": 16, "requires_boss": "", "desc": "Gradually strengthens base strike power and damage dealt to Act Bosses.", "effects": [{"label": "Attack Damage", "per_rank": 5, "unit": "%"}, {"label": "Boss Damage", "per_rank": 4, "unit": "%"}]},
+	{"id": "pwr_edge", "category": "attack_power", "cat": "ATTACK POWER", "name": "Mithril Edge & Grit", "max_rank": 5, "base_cost": 22, "cost_step": 18, "requires_boss": "", "desc": "Deepens critical strike damage while toughening your armor against blows.", "effects": [{"label": "Critical Damage", "per_rank": 8, "unit": "%"}, {"label": "Damage Taken Reduced", "per_rank": 2, "unit": "%"}]},
+	{"id": "pwr_resolve", "category": "attack_power", "cat": "ATTACK POWER", "name": "Fellowship Resolve", "max_rank": 3, "base_cost": 50, "cost_step": 55, "requires_boss": "", "desc": "Grants Second-Wind Death Defiances, Max HP, and extra starting Gold.", "effects": [{"label": "Extra Lives (40% HP)", "per_rank": 1, "unit": ""}, {"label": "Starting Max HP", "per_rank": 12, "unit": " HP"}, {"label": "Starting Gold", "per_rank": 12, "unit": "g"}]},
+
+	# 4. AREA ATTACKS (Unlocked after defeating Act I Boss: Corrupted Boromir!)
+	{"id": "area_reach", "category": "area_attacks", "cat": "AREA ATTACKS", "name": "Sweeping Cleave Reach", "max_rank": 6, "base_cost": 22, "cost_step": 18, "requires_boss": "boromir", "desc": "Expands the radius of all Area Attacks, Cleaves, and Signature Specials.", "effects": [{"label": "Area Attack Radius", "per_rank": 6, "unit": "%"}, {"label": "Attack & Special DMG", "per_rank": 3, "unit": "%"}]},
+	{"id": "area_shockwave", "category": "area_attacks", "cat": "AREA ATTACKS", "name": "Shattering Shockwave", "max_rank": 5, "base_cost": 26, "cost_step": 20, "requires_boss": "boromir", "desc": "Shreds enemy Armor faster and triggers a damaging nova whenever you Dash.", "effects": [{"label": "Armor Shred", "per_rank": 8, "unit": "%"}, {"label": "Dash Explosion DMG", "per_rank": 8, "unit": ""}]},
+	{"id": "area_tempest", "category": "area_attacks", "cat": "AREA ATTACKS", "name": "Tempest Afterburn", "max_rank": 5, "base_cost": 28, "cost_step": 22, "requires_boss": "boromir", "desc": "Increases knockback force and sears foes caught in your strikes with Fire.", "effects": [{"label": "Enemy Pushback", "per_rank": 7, "unit": "%"}, {"label": "Fire Burn DPS", "per_rank": 4, "unit": "/s"}]},
+
+	# 5. CHARGE ATTACKS (Unlocked after defeating Act I Boss: Corrupted Boromir!)
+	{"id": "chg_focus", "category": "charge_attacks", "cat": "CHARGE ATTACKS", "name": "Swift Focus Draw", "max_rank": 6, "base_cost": 20, "cost_step": 16, "requires_boss": "boromir", "desc": "Reduces the hold time needed to reach a full Charged Strike.", "effects": [{"label": "Charge Fill Speed", "per_rank": 8, "unit": "%"}, {"label": "Attack Speed", "per_rank": 2, "unit": "%"}]},
+	{"id": "chg_shatter", "category": "charge_attacks", "cat": "CHARGE ATTACKS", "name": "Overcharged Shatter", "max_rank": 6, "base_cost": 24, "cost_step": 18, "requires_boss": "boromir", "desc": "Greatly amplifies Charged Strike damage and shatters armored foes.", "effects": [{"label": "Charged Strike DMG", "per_rank": 8, "unit": "%"}, {"label": "Armor Shred", "per_rank": 6, "unit": "%"}]},
+	{"id": "chg_lethal", "category": "charge_attacks", "cat": "CHARGE ATTACKS", "name": "Lethal Release", "max_rank": 5, "base_cost": 28, "cost_step": 22, "requires_boss": "boromir", "desc": "Supercharges critical hits and Boss damage on heavy charged releases.", "effects": [{"label": "Critical Damage", "per_rank": 9, "unit": "%"}, {"label": "Boss Damage", "per_rank": 5, "unit": "%"}]},
+
+	# 6. SPECIAL ATTACKS & POST-BOSS-1 WEAPON CHARGE UPGRADES!
+	{"id": "spc_mastery", "category": "special_charges", "cat": "SPECIAL ATTACKS", "name": "Signature Special Mastery", "max_rank": 6, "base_cost": 22, "cost_step": 18, "requires_boss": "", "desc": "Empowers your Hero × Weapon Signature Special damage and recharge.", "effects": [{"label": "Special Damage", "per_rank": 6, "unit": "%"}, {"label": "Special Recharge Speed", "per_rank": 4, "unit": "%"}]},
+	{"id": "spc_eldar", "category": "special_charges", "cat": "SPECIAL ATTACKS", "name": "Eldar Power Resonance", "max_rank": 5, "base_cost": 24, "cost_step": 18, "requires_boss": "", "desc": "Strengthens equipped Middle-earth [Q] Cast Powers and lowers cooldown.", "effects": [{"label": "Cast Power DMG", "per_rank": 7, "unit": "%"}, {"label": "Cast Recharge Speed", "per_rank": 5, "unit": "%"}]},
+	{"id": "wep_extra_arrows", "category": "special_charges", "cat": "WEAPON CHARGES", "name": "Volley Quiver (Extra Arrows)", "max_rank": 3, "base_cost": 36, "cost_step": 38, "requires_boss": "boromir", "desc": "Adds +1 extra arrow, arcane bolt, or blade wave per rank to your attacks!", "effects": [{"label": "Extra Arrows & Bolts", "per_rank": 1, "unit": ""}]},
+	{"id": "wep_super_arrow", "category": "special_charges", "cat": "WEAPON CHARGES", "name": "Super Arrow Charges", "max_rank": 4, "base_cost": 32, "cost_step": 28, "requires_boss": "boromir", "desc": "Adds golden piercing Super Arrow charges to Bows & Charged Shots (high pierce & poise break)!", "effects": [{"label": "Super Arrow Charges", "per_rank": 1, "unit": ""}, {"label": "Super Arrow DMG", "per_rank": 18, "unit": "%"}]},
+	{"id": "wep_super_bolts", "category": "special_charges", "cat": "WEAPON CHARGES", "name": "Super Siege Bolts", "max_rank": 4, "base_cost": 32, "cost_step": 28, "requires_boss": "boromir", "desc": "Loads explosive Super Bolts that detonate on impact in fiery armor-breaking shockwaves!", "effects": [{"label": "Super Bolt Blast", "per_rank": 22, "unit": "px"}, {"label": "Super Bolt DMG", "per_rank": 18, "unit": "%"}]},
+	{"id": "wep_magic_arrow", "category": "special_charges", "cat": "WEAPON CHARGES", "name": "Elven Magic Arrows", "max_rank": 4, "base_cost": 32, "cost_step": 28, "requires_boss": "boromir", "desc": "Infuses weapon charges with homing Magic Arrows that chill shadows and chain arcane lightning!", "effects": [{"label": "Magic Arrow Lightning", "per_rank": 14, "unit": " DMG"}, {"label": "Frost Slow Duration", "per_rank": 1, "unit": "s"}]},
+]
 
 const BOSS_CATALOG: Array[Dictionary] = [
-	{"id": "boromir", "act": "Act I", "realm": "Mines of Moria & Amon Hen", "title": "Corrupted Boromir (Amon Hen)", "desc": "Ensnared by the Ring's temptation, Boromir hunts Frodo & Sam across Amon Hen! Protect both Hobbits at all costs.", "rewards": "Unlocks Boromir, Blade & Shield, and Twin Blades!"},
+	{"id": "boromir", "act": "Act I", "realm": "Mines of Moria & Amon Hen", "title": "Corrupted Boromir (Amon Hen)", "desc": "Ensnared by the Ring's temptation, Boromir hunts Frodo & Sam across Amon Hen! Protect both Hobbits at all costs.", "rewards": "Unlocks Boromir, Blade & Shield, Twin Blades + Galadriel Shrine Area, Charge & Weapon Charge Upgrades!"},
 	{"id": "nazgul", "act": "Act II", "realm": "Weathertop (Amon Sûl)", "title": "The Nazgûl (Weathertop)", "desc": "Manifests up to 3 identical Ringwraiths with separate life bars — only ONE is real!", "rewards": "Unlocks Lothlórien Greatbow & Battle-Axe!"},
 	{"id": "saruman", "act": "Act III", "realm": "Ring of Isengard (Orthanc)", "title": "Saruman the White (Isengard)", "desc": "Raises immune Orthanc barriers, summons Uruk-hai, and unleashes Storm Frenzy.", "rewards": "Unlocks Gandalf, Rohirrim Sabre, Explosive Bow, Wizard Staff & War-Spear!"},
 	{"id": "sauron", "act": "Act IV", "realm": "Mordor (Mount Doom)", "title": "Sauron, The Dark Lord (Mordor)", "desc": "Wields the Great Mace, Lidless Eye, and slips on THE ONE RING to turn invisible!", "rewards": "Unlocks Galadriel, Isildur, Greatsword, Star-Glass, War-Hammer & The One Ring!"},
@@ -289,10 +274,48 @@ func get_weapon(weapon_id: String) -> Dictionary:
 
 func get_weapon_affinity(hero: Dictionary, weapon_id: String) -> Dictionary:
 	if weapon_id in (hero.get("signature_weapons", []) as Array):
-		return {"tier": "signature", "label": "* Signature Fit (+18% DMG, +10% SPD)", "dmg_mult": 1.18, "spd_mult": 1.10, "color": Color("#fde047")}
+		return {
+			"tier": "signature",
+			"label": "* Master Affinity (+22% DMG, +10% SPD)",
+			"short": "* Master (+22%)",
+			"dmg_mult": 1.22,
+			"spd_mult": 1.10,
+			"crit_bonus": 0.06,
+			"color": Color("#fde047"),
+			"note": "%s wields this weapon with legendary mastery." % String(hero.get("name", "Hero")),
+		}
 	if weapon_id in (hero.get("good_weapons", []) as Array):
-		return {"tier": "good", "label": "* Strong Fit (+8% DMG)", "dmg_mult": 1.08, "spd_mult": 1.03, "color": Color("#86efac")}
-	return {"tier": "neutral", "label": "Standard Fit", "dmg_mult": 1.0, "spd_mult": 1.0, "color": Color("#94a3b8")}
+		return {
+			"tier": "good",
+			"label": "+ High Affinity (+10% DMG, +4% SPD)",
+			"short": "+ High (+10%)",
+			"dmg_mult": 1.10,
+			"spd_mult": 1.04,
+			"crit_bonus": 0.02,
+			"color": Color("#86efac"),
+			"note": "%s is well-trained with this weapon." % String(hero.get("name", "Hero")),
+		}
+	if weapon_id in (hero.get("mismatch_weapons", []) as Array):
+		return {
+			"tier": "mismatch",
+			"label": "! Low Affinity (-42% DMG, -12% SPD)",
+			"short": "! Low (-42%)",
+			"dmg_mult": 0.58,
+			"spd_mult": 0.88,
+			"crit_bonus": -0.04,
+			"color": Color("#f87171"),
+			"note": String(hero.get("mismatch_note", "Unfamiliar weapon class — suffers heavy base damage penalty.")),
+		}
+	return {
+		"tier": "neutral",
+		"label": "Standard Fit (-5% DMG)",
+		"short": "Standard",
+		"dmg_mult": 0.95,
+		"spd_mult": 1.0,
+		"crit_bonus": 0.0,
+		"color": Color("#cbd5e1"),
+		"note": "Usable outside %s's primary discipline." % String(hero.get("name", "Hero")),
+	}
 
 
 func get_hero_weapon_special(hero_id: String, weapon_id: String) -> Dictionary:
@@ -304,8 +327,30 @@ func get_hero_weapon_special(hero_id: String, weapon_id: String) -> Dictionary:
 	return base
 
 
-func get_hero_mirror_skills(hero_id: String) -> Array:
-	return MIRROR_SKILLS.get(hero_id, MIRROR_SKILLS["aragorn"])
+func is_mirror_skill_unlocked(skill: Dictionary) -> bool:
+	var req := String(skill.get("requires_boss", ""))
+	if req.is_empty():
+		return true
+	var def_map: Dictionary = SaveManager.current_save.get("defeated_bosses", {})
+	return bool(def_map.get(req, false))
+
+
+func is_mirror_category_unlocked(cat_def: Dictionary) -> bool:
+	var req := String(cat_def.get("requires_boss", ""))
+	if req.is_empty():
+		return true
+	var def_map: Dictionary = SaveManager.current_save.get("defeated_bosses", {})
+	return bool(def_map.get(req, false))
+
+
+func get_hero_mirror_skills(_hero_id: String, category_id: String = "") -> Array:
+	if category_id.is_empty():
+		return MIRROR_TREE_SKILLS
+	var out: Array = []
+	for sk in MIRROR_TREE_SKILLS:
+		if String(sk.get("category", "")) == category_id:
+			out.append(sk)
+	return out
 
 
 func get_mirror_skill_breakdown(skill: Dictionary, current_rank: int) -> Dictionary:

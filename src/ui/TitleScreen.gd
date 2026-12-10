@@ -15,6 +15,18 @@ func _ready() -> void:
 	layer = 20
 	_build_ui()
 	GameEvents.input_scheme_changed.connect(func(_s): refresh())
+	GameEvents.modal_closed.connect(func():
+		if visible and root_bg != null:
+			UITheme.set_active_modal_root(root_bg)
+			UITheme.focus_first_button(slots_row)
+	)
+	visibility_changed.connect(func():
+		if visible and root_bg != null:
+			UITheme.set_active_modal_root(root_bg)
+			UITheme.focus_first_button(slots_row)
+		else:
+			UITheme.clear_active_modal_root(root_bg)
+	)
 	refresh()
 
 
@@ -209,4 +221,6 @@ func refresh() -> void:
 			)
 			act_row.add_child(del_btn)
 
+	if visible and root_bg != null and UITheme.get_active_modal_root() == null:
+		UITheme.set_active_modal_root(root_bg)
 	UITheme.focus_first_button(slots_row)

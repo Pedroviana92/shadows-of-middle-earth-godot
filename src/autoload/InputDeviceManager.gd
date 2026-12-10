@@ -8,6 +8,13 @@ var aim_source: String = "mouse"      # Active aiming device: "mouse" | "gamepad
 var active_joy_device: int = -1
 var _manual_override: String = ""     # Optional manual prompt lock ("", "keyboard", "ps5", "xbox")
 var _poll_accum: float = 0.0
+var _ui_nav_dir: Vector2i = Vector2i.ZERO
+var _ui_nav_repeat_timer: float = 0.0
+var _prev_ui_accept: bool = false
+var _prev_ui_cancel: bool = false
+var _prev_ui_l1: bool = false
+var _prev_ui_r1: bool = false
+var _last_accept_msec: int = 0
 
 
 func _ready() -> void:
@@ -30,6 +37,153 @@ func _process(delta: float) -> void:
 			active_joy_device = pads[0]
 			if _manual_override.is_empty():
 				_set_mode(_detect_pad_brand(active_joy_device))
+
+	_poll_gamepad_ui_navigation(delta)
+
+
+func _poll_gamepad_ui_navigation(delta: float) -> void:
+	var modal_root := UITheme.get_active_modal_root()
+	if modal_root == null:
+		_ui_nav_dir = Vector2i.ZERO
+		_ui_nav_repeat_timer = 0.0
+		_prev_ui_accept = is_any_joy_button_pressed(JOY_BUTTON_A)
+		_prev_ui_cancel = is_any_joy_button_pressed(JOY_BUTTON_B)
+		_prev_ui_l1 = is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+		_prev_ui_r1 = is_any_joy_button_pressed(JOY_BUTTON_RIGHT_SHOULDER)
+		return
+
+	# Ensure focus stays cleanly inside the open modal whenever gamepad is active!
+	var vp := get_viewport()
+	if vp != null and aim_source == "gamepad":
+		var owner := vp.gui_get_focus_owner()
+		if owner == null or not modal_root.is_ancestor_of(owner) or not owner.is_visible_in_tree():
+			UITheme.focus_first_button(modal_root)
+
+	if Input.get_connected_joypads().is_empty():
+		return
+
+	# 1. Directional Navigation (Left Stick + D-Pad) with crisp console repeat!
+	var stick := get_best_left_stick()
+	var dir := Vector2i.ZERO
+	if is_any_joy_button_pressed(JOY_BUTTON_DPAD_LEFT) or stick.x < -0.52:
+		dir.x = -1
+	elif is_any_joy_button_pressed(JOY_BUTTON_DPAD_RIGHT) or stick.x > 0.52:
+		dir.x = 1
+	if is_any_joy_button_pressed(JOY_BUTTON_DPAD_UP) or stick.y < -0.52:
+		dir.y = -1
+	elif is_any_joy_button_pressed(JOY_BUTTON_DPAD_DOWN) or stick.y > 0.52:
+		dir.y = 1
+
+	# Favor dominant axis when using analog stick diagonally
+	if dir.x != 0 and dir.y != 0:
+		if absf(stick.x) >= absf(stick.y):
+			dir.y = 0
+		else:
+			dir.x = 0
+
+	if dir != Vector2i.ZERO:
+		if dir != _ui_nav_dir:
+			_ui_nav_dir = dir
+			_ui_nav_repeat_timer = 0.28
+			navigate_ui_focus(Vector2(dir.x, dir.y), modal_root)
+		else:
+			_ui_nav_repeat_timer -= delta
+			if _ui_nav_repeat_timer <= 0.0:
+				_ui_nav_repeat_timer = 0.12
+				navigate_ui_focus(Vector2(dir.x, dir.y), modal_root)
+	else:
+		_ui_nav_dir = Vector2i.ZERO
+		_ui_nav_repeat_timer = 0.0
+
+	# 2. Direct Rising-Edge Confirm (Cross / A), Cancel (Circle / B), and Shoulder Tabs (L1/R1 or LB/RB)
+	var acc_now := is_any_joy_button_pressed(JOY_BUTTON_A)
+	var can_now := is_any_joy_button_pressed(JOY_BUTTON_B)
+	var l1_now := is_any_joy_button_pressed(JOY_BUTTON_LEFT_SHOULDER)
+	var r1_now := is_any_joy_button_pressed(JOY_BUTTON_RIGHT_SHOULDER)
+
+	if acc_now and not _prev_ui_accept:
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - _last_accept_msec > 160:
+			_last_accept_msec = now_ms
+			activate_focused_ui_button(modal_root)
+	if can_now and not _prev_ui_cancel:
+		GameEvents.ui_cancel_requested.emit()
+	if l1_now and not _prev_ui_l1:
+		GameEvents.ui_tab_step_requested.emit(-1)
+	if r1_now and not _prev_ui_r1:
+		GameEvents.ui_tab_step_requested.emit(1)
+
+	_prev_ui_accept = acc_now
+	_prev_ui_cancel = can_now
+	_prev_ui_l1 = l1_now
+	_prev_ui_r1 = r1_now
+
+
+func navigate_ui_focus(dir: Vector2, scope_root: Control = null) -> Button:
+	var root_ctrl: Control = scope_root if scope_root != null else UITheme.get_active_modal_root()
+	if root_ctrl == null:
+		return null
+	var buttons := UITheme.collect_focusable_buttons(root_ctrl)
+	if buttons.is_empty():
+		return null
+	var vp := get_viewport()
+	var current: Control = vp.gui_get_focus_owner() if vp != null else null
+	if current == null or not (current in buttons):
+		var first: Button = buttons[0]
+		first.grab_focus()
+		UITheme.ensure_control_visible_in_scrolls(first)
+		return first
+
+	var cur_rect: Rect2 = current.get_global_rect()
+	var cur_center: Vector2 = cur_rect.get_center()
+	var d_norm: Vector2 = dir.normalized()
+	var best_btn: Button = null
+	var best_score: float = INF
+
+	for b in buttons:
+		if b == current:
+			continue
+		var br: Rect2 = b.get_global_rect()
+		var delta_v: Vector2 = br.get_center() - cur_center
+		var forward: float = delta_v.dot(d_norm)
+		if forward <= 6.0:
+			continue
+		var perp_v: Vector2 = delta_v - d_norm * forward
+		var perp: float = perp_v.length()
+		# Prefer well-aligned neighbors in the requested row/column without skipping across the screen
+		var score: float = forward + perp * 2.35
+		if score < best_score:
+			best_score = score
+			best_btn = b
+
+	# Smooth row/column fallback if layout sizes are zeroed (e.g. headless tests) or edge reached
+	if best_btn == null:
+		var idx := buttons.find(current as Button)
+		if idx >= 0:
+			var step := 1 if (dir.x > 0.0 or dir.y > 0.0) else -1
+			best_btn = buttons[posmod(idx + step, buttons.size())]
+
+	if best_btn != null:
+		best_btn.grab_focus()
+		UITheme.ensure_control_visible_in_scrolls(best_btn)
+		AudioManager.play_sfx("ui_click", 0.05, -14.0)
+	return best_btn
+
+
+func activate_focused_ui_button(scope_root: Control = null) -> bool:
+	var root_ctrl: Control = scope_root if scope_root != null else UITheme.get_active_modal_root()
+	if root_ctrl == null:
+		return false
+	var vp := get_viewport()
+	var current: Control = vp.gui_get_focus_owner() if vp != null else null
+	if current is Button and not (current as Button).disabled and root_ctrl.is_ancestor_of(current):
+		(current as Button).pressed.emit()
+		return true
+	var first := UITheme.focus_first_button(root_ctrl)
+	if first != null:
+		first.pressed.emit()
+		return true
+	return false
 
 
 func _ensure_gamepad_actions() -> void:
@@ -118,6 +272,9 @@ func _input(event: InputEvent) -> void:
 		aim_source = "gamepad"
 		if _manual_override.is_empty():
 			_set_mode(_detect_pad_brand(event.device))
+		# Prevent Godot's default ui_accept from double-activating a button we handle cleanly via rising-edge polling!
+		if UITheme.get_active_modal_root() != null and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+			get_viewport().set_input_as_handled()
 		_ensure_ui_focus_for_gamepad()
 		return
 	if event is InputEventJoypadMotion and absf(event.axis_value) > 0.32:
@@ -125,12 +282,20 @@ func _input(event: InputEvent) -> void:
 		aim_source = "gamepad"
 		if _manual_override.is_empty():
 			_set_mode(_detect_pad_brand(event.device))
+		if UITheme.get_active_modal_root() != null and event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]:
+			get_viewport().set_input_as_handled()
 		return
 
 
 func _ensure_ui_focus_for_gamepad() -> void:
 	var vp := get_viewport()
 	if vp == null:
+		return
+	var modal_root := UITheme.get_active_modal_root()
+	if modal_root != null:
+		var owner := vp.gui_get_focus_owner()
+		if owner == null or not modal_root.is_ancestor_of(owner) or not owner.is_visible_in_tree():
+			UITheme.focus_first_button(modal_root)
 		return
 	if vp.gui_get_focus_owner() == null:
 		UITheme.focus_first_button(get_tree().root)

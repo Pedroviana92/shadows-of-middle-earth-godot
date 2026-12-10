@@ -49,9 +49,168 @@ var cel_sub: Label
 var cel_rewards: HBoxContainer
 var cel_timer: float = 0.0
 var cel_max_timer: float = 1.6
+var item_popup_wrap: Control
+var item_popup_glow: Control
+var item_popup_panel: PanelContainer
+var item_popup_badge: Label
+var item_popup_title: Label
+var item_popup_effect: Label
+var item_popup_timer: float = 0.0
+var item_popup_max: float = 1.85
+var death_overlay: Control
+var death_timer: float = 0.0
+var death_max_timer: float = 3.4
+var death_active: bool = false
+var death_finish_cb: Callable
 var toast_lbl: Label
 var toast_timer: float = 0.0
 var minimap_ctrl: Control
+
+
+class ItemRaysGlow extends Control:
+	var accent: Color = Color("#fde047")
+	var phase: float = 0.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r_outer := minf(size.x, size.y) * 0.48
+		draw_circle(c, r_outer * 0.72, Color(accent.r, accent.g, accent.b, 0.16))
+		for i in range(12):
+			var a := phase * 0.85 + float(i) * TAU / 12.0
+			var w := 0.11
+			var p1 := c + Vector2.from_angle(a - w) * (r_outer * 0.25)
+			var p2 := c + Vector2.from_angle(a) * r_outer
+			var p3 := c + Vector2.from_angle(a + w) * (r_outer * 0.25)
+			draw_colored_polygon(PackedVector2Array([p1, p2, p3]), Color(accent.r, accent.g, accent.b, 0.20))
+		var ring_r := lerpf(40.0, r_outer * 0.92, clampf(phase * 1.4, 0.0, 1.0))
+		var ring_a := clampf(1.0 - phase * 1.1, 0.0, 0.85)
+		if ring_a > 0.02:
+			draw_arc(c, ring_r, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, ring_a), 3.5, true)
+
+
+class EyeOfSauronCanvas extends Control:
+	var elapsed: float = 0.0
+	var embers: Array[Dictionary] = []
+
+	func _init() -> void:
+		for i in range(44):
+			embers.append({
+				"x": randf(), "y": randf(),
+				"spd": randf_range(0.06, 0.19),
+				"rad": randf_range(1.6, 4.2),
+				"phase": randf_range(0.0, TAU),
+			})
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var fade_in := clampf(elapsed / 0.55, 0.0, 1.0)
+		var open_t := clampf((elapsed - 0.12) / 0.75, 0.0, 1.0)
+		var pulse := 1.0 + sin(elapsed * 5.2) * 0.05
+
+		# Deep volcanic Mordor backdrop + crimson vignette
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.008, 0.008, 0.94 * fade_in))
+		var cx := w * 0.5
+		var cy := h * 0.37
+
+		# Radiating molten Mordor heat aura
+		for ri in range(6):
+			var frac := float(ri + 1) / 6.0
+			var rad := (290.0 - frac * 170.0) * pulse
+			draw_circle(Vector2(cx, cy), rad, Color(0.95, 0.22 + frac * 0.15, 0.04, (0.07 + frac * 0.04) * fade_in))
+
+		# Towering Barad-dur Twin Obsidian Horns framing the Eye!
+		var horn_col := Color(0.05, 0.02, 0.025, 0.96 * fade_in)
+		var horn_rim := Color(0.88, 0.28, 0.07, 0.65 * fade_in)
+		var left_horn := PackedVector2Array([
+			Vector2(cx - 210.0, h), Vector2(cx - 148.0, cy + 125.0),
+			Vector2(cx - 172.0, cy - 68.0), Vector2(cx - 122.0, cy - 115.0),
+			Vector2(cx - 112.0, cy + 52.0), Vector2(cx - 65.0, cy + 150.0), Vector2(cx - 55.0, h),
+		])
+		var right_horn := PackedVector2Array([
+			Vector2(cx + 210.0, h), Vector2(cx + 148.0, cy + 125.0),
+			Vector2(cx + 172.0, cy - 68.0), Vector2(cx + 122.0, cy - 115.0),
+			Vector2(cx + 112.0, cy + 52.0), Vector2(cx + 65.0, cy + 150.0), Vector2(cx + 55.0, h),
+		])
+		draw_colored_polygon(left_horn, horn_col)
+		draw_colored_polygon(right_horn, horn_col)
+		draw_polyline(left_horn, horn_rim, 2.5, true)
+		draw_polyline(right_horn, horn_rim, 2.5, true)
+		# Dark tower bridge directly below the Eye
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(cx - 125.0, cy + 92.0), Vector2(cx + 125.0, cy + 92.0),
+			Vector2(cx + 175.0, h), Vector2(cx - 175.0, h),
+		]), Color(0.04, 0.015, 0.02, 0.92 * fade_in))
+
+		# Rotating Fiery One Ring Halo encircling the Eye
+		var ring_r := 152.0 * pulse
+		draw_arc(Vector2(cx, cy), ring_r, 0.0, TAU, 48, Color(1.0, 0.76, 0.22, 0.42 * fade_in), 4.0, true)
+		for gi in range(18):
+			var ga := elapsed * 0.45 + float(gi) * TAU / 18.0
+			var gp := Vector2(cx, cy) + Vector2.from_angle(ga) * ring_r
+			draw_circle(gp, 2.6, Color(1.0, 0.90, 0.45, 0.70 * fade_in))
+
+		# Writhing Flame Crown spikes around the Eye almond silhouette
+		var eye_w := 148.0 * pulse
+		var eye_h := lerpf(4.0, 74.0, open_t) * pulse
+		for fi in range(28):
+			var fa := float(fi) * TAU / 28.0
+			var wave := sin(elapsed * 7.5 + float(fi) * 1.4) * 14.0
+			var base_p := Vector2(cx + cos(fa) * eye_w * 0.85, cy + sin(fa) * eye_h * 0.95)
+			var tip_p := Vector2(cx + cos(fa) * (eye_w + 34.0 + wave), cy + sin(fa) * (eye_h + 28.0 + wave))
+			var side_v := Vector2(-sin(fa), cos(fa)) * 11.0
+			draw_colored_polygon(PackedVector2Array([base_p - side_v, tip_p, base_p + side_v]), Color(1.0, 0.36, 0.05, 0.55 * fade_in))
+
+		# Almond Eye Sclera / Fiery Molten Iris (curved upper & lower lids)
+		var eye_pts := PackedVector2Array()
+		var segs := 28
+		for i in range(segs + 1):
+			var t := -1.0 + 2.0 * float(i) / float(segs)
+			var x := cx + t * eye_w
+			var y := cy - (1.0 - t * t) * eye_h
+			eye_pts.append(Vector2(x, y))
+		for i in range(segs, -1, -1):
+			var t := -1.0 + 2.0 * float(i) / float(segs)
+			var x := cx + t * eye_w
+			var y := cy + (1.0 - t * t) * eye_h
+			eye_pts.append(Vector2(x, y))
+		draw_colored_polygon(eye_pts, Color(0.95, 0.24, 0.04, 0.98 * fade_in))
+
+		# Bright Molten Gold Inner Iris Ring
+		var inner_pts := PackedVector2Array()
+		for i in range(segs + 1):
+			var t := -1.0 + 2.0 * float(i) / float(segs)
+			inner_pts.append(Vector2(cx + t * eye_w * 0.72, cy - (1.0 - t * t) * eye_h * 0.76))
+		for i in range(segs, -1, -1):
+			var t := -1.0 + 2.0 * float(i) / float(segs)
+			inner_pts.append(Vector2(cx + t * eye_w * 0.72, cy + (1.0 - t * t) * eye_h * 0.76))
+		draw_colored_polygon(inner_pts, Color(1.0, 0.68, 0.12, 0.96 * fade_in))
+
+		# Blazing White-Yellow Core behind Pupil
+		var core_r := minf(eye_h * 0.85, 52.0) * pulse
+		draw_circle(Vector2(cx, cy), core_r, Color(1.0, 0.92, 0.38, 0.92 * fade_in))
+
+		# Razor-Sharp Lidless Black Slit Pupil (subtly scanning left/right!)
+		var look_x := sin(elapsed * 1.9) * 10.0
+		var slit_w := lerpf(3.0, 14.0, open_t) * (1.0 + sin(elapsed * 4.5) * 0.12)
+		var slit_h := maxf(4.0, eye_h * 0.94)
+		var slit_pts := PackedVector2Array([
+			Vector2(cx + look_x, cy - slit_h),
+			Vector2(cx + look_x + slit_w, cy - slit_h * 0.35),
+			Vector2(cx + look_x + slit_w * 0.85, cy + slit_h * 0.35),
+			Vector2(cx + look_x, cy + slit_h),
+			Vector2(cx + look_x - slit_w * 0.85, cy + slit_h * 0.35),
+			Vector2(cx + look_x - slit_w, cy - slit_h * 0.35),
+		])
+		draw_colored_polygon(slit_pts, Color(0.02, 0.005, 0.008, 1.0 * fade_in))
+		draw_polyline(slit_pts, Color(1.0, 0.55, 0.10, 0.85 * fade_in), 2.2, true)
+		draw_polyline(eye_pts, Color(1.0, 0.82, 0.25, 0.92 * fade_in), 3.0, true)
+
+		# Rising Volcanic Ash & Fiery Embers
+		for em in embers:
+			var ex := (float(em["x"]) + sin(elapsed * 1.6 + float(em["phase"])) * 0.025) * w
+			var ey := fposmod(float(em["y"]) - elapsed * float(em["spd"]), 1.0) * h
+			draw_circle(Vector2(ex, ey), float(em["rad"]), Color(1.0, 0.55, 0.14, 0.65 * fade_in))
 
 
 class MinimapView extends Control:
@@ -110,6 +269,8 @@ func _ready() -> void:
 
 	GameEvents.chamber_banner_requested.connect(_on_banner)
 	GameEvents.celebration_requested.connect(_on_celebration)
+	GameEvents.item_acquired.connect(_on_item_acquired)
+	GameEvents.death_cinematic_requested.connect(_on_death_cinematic_requested)
 	GameEvents.toast_requested.connect(_on_toast)
 	GameEvents.boon_draft_requested.connect(open_boon_modal)
 	GameEvents.cast_power_offered.connect(open_power_swap_modal)
@@ -118,6 +279,7 @@ func _ready() -> void:
 	GameEvents.run_pause_toggled.connect(_on_pause_toggled)
 	GameEvents.run_finished.connect(open_summary_modal)
 	GameEvents.input_scheme_changed.connect(func(_s): _refresh_controls_text())
+	GameEvents.ui_cancel_requested.connect(_on_ui_cancel_requested)
 
 
 func _process(delta: float) -> void:
@@ -138,6 +300,35 @@ func _process(delta: float) -> void:
 		cel_panel.modulate.a = clampf(minf(pop, cel_timer / 0.35), 0.0, 1.0)
 		if cel_timer <= 0.0:
 			cel_panel.visible = false
+	if item_popup_timer > 0.0 and item_popup_wrap != null:
+		item_popup_timer -= delta
+		var i_el := item_popup_max - item_popup_timer
+		var i_in := clampf(i_el / 0.16, 0.0, 1.0)
+		var i_out := clampf(item_popup_timer / 0.32, 0.0, 1.0)
+		var overshoot := 1.0 + sin(i_in * PI) * 0.09
+		var sc_i := lerpf(0.76, 1.0, i_in) * overshoot
+		if item_popup_panel != null:
+			item_popup_panel.scale = Vector2(sc_i, sc_i)
+		if item_popup_glow != null:
+			item_popup_glow.phase = i_el
+			item_popup_glow.queue_redraw()
+		item_popup_wrap.modulate.a = minf(i_in, i_out)
+		if item_popup_timer <= 0.0:
+			item_popup_wrap.visible = false
+	if death_active and death_overlay != null:
+		death_timer += delta
+		var eye_c := death_overlay.get_node_or_null("EyeCanvas")
+		if eye_c != null:
+			eye_c.elapsed = death_timer
+			eye_c.queue_redraw()
+		var skip_lbl := death_overlay.get_node_or_null("SkipPrompt")
+		if skip_lbl != null:
+			skip_lbl.visible = death_timer >= 1.1
+		if death_timer >= 1.1 and (InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_A) or InputDeviceManager.is_any_joy_button_pressed(JOY_BUTTON_B)):
+			_finish_death_cinematic()
+			return
+		if death_timer >= death_max_timer:
+			_finish_death_cinematic()
 	if toast_timer > 0.0:
 		toast_timer -= delta
 		toast_lbl.modulate.a = clampf(toast_timer, 0.0, 1.0)
@@ -152,22 +343,31 @@ func _process(delta: float) -> void:
 		flash_rect.visible = flash_alpha > 0.01
 
 
+func _on_ui_cancel_requested() -> void:
+	if not modal_backdrop.visible:
+		return
+	if current_modal_kind == "pause" and run_ref != null and not run_ref.run_over:
+		_clear_modal()
+		run_ref.set_run_paused(false)
+	elif current_modal_kind == "shop" and run_ref != null and not run_ref.run_over:
+		_clear_modal()
+		run_ref.set_run_paused(false)
+	elif current_modal_kind == "power_swap" and run_ref != null and not run_ref.run_over:
+		_clear_modal()
+		run_ref.resolve_cast_power_choice(false, {})
+
+
 func _input(event: InputEvent) -> void:
+	if death_active and death_timer >= 1.0:
+		if (event is InputEventMouseButton and event.pressed) or event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_cancel") or event.is_action_pressed("dash"):
+			_finish_death_cinematic()
+			get_viewport().set_input_as_handled()
+			return
 	if not modal_backdrop.visible:
 		return
 	if event.is_action_pressed("ui_cancel"):
-		if current_modal_kind == "pause" and run_ref != null and not run_ref.run_over:
-			_clear_modal()
-			run_ref.set_run_paused(false)
-			get_viewport().set_input_as_handled()
-		elif current_modal_kind == "shop" and run_ref != null and not run_ref.run_over:
-			_clear_modal()
-			run_ref.set_run_paused(false)
-			get_viewport().set_input_as_handled()
-		elif current_modal_kind == "power_swap" and run_ref != null and not run_ref.run_over:
-			_clear_modal()
-			run_ref.resolve_cast_power_choice(false, {})
-			get_viewport().set_input_as_handled()
+		_on_ui_cancel_requested()
+		get_viewport().set_input_as_handled()
 
 
 func trigger_damage_flash(color: Color, intensity: float = 0.55) -> void:
@@ -414,6 +614,53 @@ func _build_hud() -> void:
 	cel_rewards.add_theme_constant_override("separation", 8)
 	cv.add_child(cel_rewards)
 
+	# MID-SCREEN ANIMATED ITEM ACQUISITION POPUP (<= 2.0s, floats cleanly above center & never blocks clicks!)
+	item_popup_wrap = Control.new()
+	item_popup_wrap.set_anchors_preset(Control.PRESET_CENTER)
+	item_popup_wrap.offset_left = -240.0
+	item_popup_wrap.offset_right = 240.0
+	item_popup_wrap.offset_top = -178.0
+	item_popup_wrap.offset_bottom = -8.0
+	item_popup_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_popup_wrap.visible = false
+	hud_root.add_child(item_popup_wrap)
+
+	item_popup_glow = ItemRaysGlow.new()
+	item_popup_glow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	item_popup_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_popup_wrap.add_child(item_popup_glow)
+
+	var ip_center := CenterContainer.new()
+	ip_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ip_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_popup_wrap.add_child(ip_center)
+
+	item_popup_panel = PanelContainer.new()
+	item_popup_panel.custom_minimum_size = Vector2(390.0, 92.0)
+	item_popup_panel.pivot_offset = Vector2(195.0, 46.0)
+	item_popup_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ip_center.add_child(item_popup_panel)
+
+	var ip_v := VBoxContainer.new()
+	ip_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	ip_v.add_theme_constant_override("separation", 3)
+	ip_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_popup_panel.add_child(ip_v)
+
+	item_popup_badge = UITheme.make_label("ITEM ACQUIRED", 10.5, UITheme.COL_GOLD_BRIGHT)
+	item_popup_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ip_v.add_child(item_popup_badge)
+
+	item_popup_title = UITheme.make_tolkien_label("Treasure Found", 19, Color("#fef08a"), true)
+	item_popup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	item_popup_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ip_v.add_child(item_popup_title)
+
+	item_popup_effect = UITheme.make_label("+25 Gold", 12.5, Color("#f1f5f9"))
+	item_popup_effect.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	item_popup_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ip_v.add_child(item_popup_effect)
+
 	# BOTTOM-LEFT: Minimal Boon Pills Strip (hover/click opens Build Inspector, zero clutter!)
 	boons_row = HFlowContainer.new()
 	boons_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -475,6 +722,62 @@ func _build_modal_layer() -> void:
 	modal_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	modal_backdrop.add_child(modal_holder)
 
+	# DRAMATIC EYE OF SAURON DEFEAT CINEMATIC OVERLAY (plays before Return to Rivendell Summary!)
+	death_overlay = Control.new()
+	death_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	death_overlay.visible = false
+	add_child(death_overlay)
+
+	var eye_canvas := EyeOfSauronCanvas.new()
+	eye_canvas.name = "EyeCanvas"
+	eye_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	eye_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_overlay.add_child(eye_canvas)
+
+	var d_text_box := VBoxContainer.new()
+	d_text_box.name = "DeathTextBox"
+	d_text_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	d_text_box.offset_left = -460.0
+	d_text_box.offset_right = 460.0
+	d_text_box.offset_top = -235.0
+	d_text_box.offset_bottom = -34.0
+	d_text_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_text_box.add_theme_constant_override("separation", 8)
+	d_text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_overlay.add_child(d_text_box)
+
+	var d_eyebrow := UITheme.make_label("THE SHADOW CONSUMES MIDDLE-EARTH", 12.5, Color("#f97316"))
+	d_eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_text_box.add_child(d_eyebrow)
+
+	var d_title := UITheme.make_tolkien_label("THE EYE OF SAURON PREVAILS", 34, Color("#fef08a"), true)
+	d_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_title.add_theme_color_override("font_outline_color", Color("#2a0404"))
+	d_title.add_theme_constant_override("outline_size", 6)
+	d_text_box.add_child(d_title)
+
+	var d_sub := UITheme.make_tolkien_label("Sauron has triumphed — the Dark Lord draws ever closer to claiming the One Ring.", 16, Color("#fca5a5"), false)
+	d_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d_text_box.add_child(d_sub)
+
+	var d_reason := UITheme.make_label("", 12.5, Color("#cbd5e1"))
+	d_reason.name = "ReasonLbl"
+	d_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d_text_box.add_child(d_reason)
+
+	var skip_lbl := UITheme.make_label("Click or press Confirm to continue to Rivendell Summary...", 11.5, Color("#fde047", 0.85))
+	skip_lbl.name = "SkipPrompt"
+	skip_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	skip_lbl.offset_left = -260.0
+	skip_lbl.offset_right = 260.0
+	skip_lbl.offset_top = -34.0
+	skip_lbl.offset_bottom = -10.0
+	skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	skip_lbl.visible = false
+	death_overlay.add_child(skip_lbl)
+
 
 func _refresh_controls_text() -> void:
 	var s := InputDeviceManager.get_scheme()
@@ -507,7 +810,8 @@ func _refresh_live_hud() -> void:
 	var sc := InputDeviceManager.get_scheme()
 	var sp_txt := "READY" if hero.special_cd <= 0.0 else "%.1fs" % hero.special_cd
 	var da_txt := "READY" if hero.dash_cd <= 0.0 else "%.1fs" % hero.dash_cd
-	slot_atk_lbl.text = "[%s] Attack" % String(sc.get("attack_short", "LMB"))
+	var chg_tag := ("\nChg %d/%d" % [int(hero.weapon_charges), int(hero.max_weapon_charges)]) if int(hero.max_weapon_charges) > 0 else ""
+	slot_atk_lbl.text = "[%s] Attack%s" % [String(sc.get("attack_short", "LMB")), chg_tag]
 	slot_spec_lbl.text = "[%s] Spec\n%s" % [String(sc.get("special_short", "RMB")), sp_txt]
 	slot_spec_lbl.add_theme_color_override("font_color", Color("#fde047") if hero.special_cd <= 0.0 else Color("#94a3b8"))
 	var eq_pow: Dictionary = hero.equipped_cast_power
@@ -642,6 +946,58 @@ func _on_celebration(data: Dictionary) -> void:
 	cel_panel.modulate.a = 1.0
 
 
+func _on_item_acquired(data: Dictionary) -> void:
+	if item_popup_wrap == null or item_popup_panel == null:
+		return
+	var col: Color = data.get("color", Color("#fde047"))
+	var icon_s: String = String(data.get("icon", "*"))
+	var badge_s: String = String(data.get("badge", "ITEM ACQUIRED"))
+	item_popup_badge.text = "%s  %s  %s" % [icon_s, badge_s, icon_s]
+	item_popup_badge.add_theme_color_override("font_color", col)
+	item_popup_title.text = String(data.get("name", "Item Obtained"))
+	item_popup_effect.text = String(data.get("effect", ""))
+	item_popup_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.055, 0.065, 0.11, 0.96), col, 2, 12, 12))
+	if item_popup_glow != null:
+		item_popup_glow.accent = col
+		item_popup_glow.phase = 0.0
+	item_popup_max = clampf(float(data.get("duration", 1.85)), 1.0, 2.0)
+	item_popup_timer = item_popup_max
+	item_popup_wrap.modulate.a = 1.0
+	item_popup_wrap.visible = true
+
+
+func _on_death_cinematic_requested(reason: String, finish_cb: Callable) -> void:
+	if death_overlay == null:
+		if finish_cb.is_valid():
+			finish_cb.call()
+		return
+	_clear_modal()
+	death_active = true
+	death_timer = 0.0
+	death_max_timer = 3.4
+	death_finish_cb = finish_cb
+	var reason_lbl := death_overlay.get_node_or_null("DeathTextBox/ReasonLbl")
+	if reason_lbl != null:
+		reason_lbl.text = reason
+	if hud_root != null:
+		hud_root.visible = false
+	death_overlay.visible = true
+
+
+func _finish_death_cinematic() -> void:
+	if not death_active:
+		return
+	death_active = false
+	if death_overlay != null:
+		death_overlay.visible = false
+	if hud_root != null:
+		hud_root.visible = true
+	var cb := death_finish_cb
+	death_finish_cb = Callable()
+	if cb.is_valid():
+		cb.call()
+
+
 func _on_toast(msg: String, accent: Color) -> void:
 	toast_lbl.text = msg
 	toast_lbl.add_theme_color_override("font_color", accent)
@@ -654,6 +1010,7 @@ func _clear_modal() -> void:
 	for c in modal_holder.get_children():
 		c.queue_free()
 	modal_backdrop.visible = false
+	UITheme.clear_active_modal_root(modal_backdrop)
 	current_modal_kind = ""
 
 
@@ -661,6 +1018,7 @@ func _make_modal_frame(modal_kind: String, title: String, subtitle: String, acce
 	_clear_modal()
 	current_modal_kind = modal_kind
 	modal_backdrop.visible = true
+	UITheme.set_active_modal_root(modal_backdrop)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(min_w, 0.0)
 	panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.14, 0.97), accent, 2, 12))
@@ -703,6 +1061,7 @@ func open_boon_modal(giver: Dictionary, choices: Array) -> void:
 	_clear_modal()
 	current_modal_kind = "boon"
 	modal_backdrop.visible = true
+	UITheme.set_active_modal_root(modal_backdrop)
 
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size = Vector2(1030.0, 0.0)
@@ -848,6 +1207,7 @@ func open_power_swap_modal(new_power: Dictionary, current_power: Dictionary, sou
 	_clear_modal()
 	current_modal_kind = "power_swap"
 	modal_backdrop.visible = true
+	UITheme.set_active_modal_root(modal_backdrop)
 
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size = Vector2(820.0, 0.0)
@@ -1035,11 +1395,15 @@ func open_shop_modal(act_idx: int) -> void:
 		info.add_child(d)
 
 		var can_buy: bool = run_ref != null and int(run_ref.gold) >= cost
-		var buy_btn := UITheme.make_button(("Buy — %dg" % cost) if can_buy else ("Need %dg more" % [cost - (run_ref.gold if run_ref != null else 0)]), can_buy, UITheme.COL_GOLD)
+		var buy_btn := UITheme.make_button(("Buy — %dg" % cost) if can_buy else ("Need %dg more" % [cost - (run_ref.gold if run_ref != null else 0)]), can_buy, UITheme.COL_GOLD if can_buy else Color("#64748b"))
 		buy_btn.custom_minimum_size = Vector2(155.0, 38.0)
-		buy_btn.disabled = not can_buy
+		buy_btn.modulate = Color.WHITE if can_buy else Color(0.68, 0.72, 0.80, 0.85)
 		var captured_item: Dictionary = item
 		buy_btn.pressed.connect(func():
+			if not can_buy:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				_on_toast("Not enough Gold! Need %dg more." % [cost - (run_ref.gold if run_ref != null else 0)], Color("#f87171"))
+				return
 			if run_ref != null and run_ref.buy_shop_item(captured_item):
 				open_shop_modal(act_idx) # Refresh prices, affordability & live HP/Gold!
 		)
@@ -1100,9 +1464,12 @@ func open_pause_build_modal() -> void:
 	var stats_box := PanelContainer.new()
 	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.08, 0.11, 0.18, 0.94), Color("#60a5fa", 0.55), 1, 8))
 	left.add_child(stats_box)
+	var aff_lbl := String(h.affinity_data.get("label", "Standard Fit"))
 	var slbl := UITheme.make_label(
-		"Attack DMG: ×%.2f   |   Attack SPD: ×%.2f\nSpecial DMG: ×%.2f   |   Cast DMG: ×%.2f\nCrit Chance: %d%%   |   Damage Red: %d%%\nBoss DMG: ×%.2f   |   Move SPD: ×%.2f" % [
-			float(m.get("attack_dmg_mult", 1.0)), float(m.get("attack_speed_mult", 1.0)),
+		"Weapon Affinity: %s\nAttack DMG: ×%.2f   |   Attack SPD: ×%.2f\nSpecial DMG: ×%.2f   |   Cast DMG: ×%.2f\nCrit Chance: %d%%   |   Damage Red: %d%%\nBoss DMG: ×%.2f   |   Move SPD: ×%.2f" % [
+			aff_lbl,
+			float(m.get("attack_dmg_mult", 1.0)) * float(h.affinity_data.get("dmg_mult", 1.0)),
+			float(m.get("attack_speed_mult", 1.0)) * float(h.affinity_data.get("spd_mult", 1.0)),
 			float(m.get("special_dmg_mult", 1.0)), float(m.get("cast_dmg_mult", 1.0)),
 			crit_pct, dr_pct, float(m.get("boss_dmg_mult", 1.0)), float(m.get("move_speed_mult", 1.0))
 		], 12, UITheme.COL_TEXT
@@ -1149,6 +1516,14 @@ func open_pause_build_modal() -> void:
 			var bbtn := UITheme.make_button("%s Lv.%d" % [String(ab["name"]), int(ab.get("rank", 1))], false, rcol)
 			bbtn.add_theme_font_size_override("font_size", 11.5)
 			bbtn.mouse_entered.connect(func():
+				hover_lbl.text = "[%s] %s  (Lv.%d / %d)\n%s" % [
+					String(ab_cap.get("rarity", {}).get("name", "Common")).to_upper(),
+					String(ab_cap["name"]), int(ab_cap.get("rank", 1)), int(ab_cap.get("max_rank", 3)),
+					String(ab_cap.get("desc", ""))
+				]
+				hover_lbl.add_theme_color_override("font_color", rcol)
+			)
+			bbtn.focus_entered.connect(func():
 				hover_lbl.text = "[%s] %s  (Lv.%d / %d)\n%s" % [
 					String(ab_cap.get("rarity", {}).get("name", "Common")).to_upper(),
 					String(ab_cap["name"]), int(ab_cap.get("rank", 1)), int(ab_cap.get("max_rank", 3)),

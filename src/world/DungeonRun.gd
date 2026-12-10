@@ -416,7 +416,11 @@ func start_chamber(new_act: int, new_chamber: int, kind: String) -> void:
 		AudioManager.set_theme("hobbit")
 		visited_hobbit_this_act = true
 		room_cleared = true
-		current_hobbit = RunCatalog.HOBBIT_ENCOUNTERS[randi() % RunCatalog.HOBBIT_ENCOUNTERS.size()]
+		# Guarantee Frodo appears when this is the pre-boss sanctuary respite!
+		if chamber_in_act >= 3:
+			current_hobbit = RunCatalog.HOBBIT_ENCOUNTERS[0] # Frodo Baggins
+		else:
+			current_hobbit = RunCatalog.HOBBIT_ENCOUNTERS[randi() % RunCatalog.HOBBIT_ENCOUNTERS.size()]
 		current_room_title = "Fellowship Camp — %s" % String(current_hobbit["name"])
 		room_pedestal = {"kind": "hobbit", "pos": Vector2(0.0, -40.0), "label": "Talk to %s" % String(current_hobbit["name"]), "color": current_hobbit["color"]}
 		_spawn_pedestal_visuals("hobbit", Vector2(0.0, -40.0), current_hobbit["color"])
@@ -703,21 +707,35 @@ func _add_pixel_wall_visual(center: Vector2, sz: Vector2, tint: Color) -> void:
 
 func _spawn_pedestal_visuals(kind: String, pos: Vector2, accent: Color) -> void:
 	if kind == "hobbit":
-		var hob := LPC.make_animated_sprite("frodo", 1.55, -20.0)
-		hob.position = pos + Vector2(-28.0, -10.0)
+		var h_key := String(current_hobbit.get("id", "frodo"))
+		var sprite_key := "sam" if h_key == "sam" else "frodo"
+		var hob := LPC.make_animated_sprite(sprite_key, 1.62, -22.0)
+		hob.position = pos + Vector2(-42.0, -24.0)
+		if h_key == "bilbo":
+			hob.modulate = Color("#f6e0b5")
 		arena_root.add_child(hob)
-		var bar := LPC.make_pixel_sprite("barrel.png", Rect2(0, 8, 32, 42), Vector2(1.4, 1.4))
-		bar.position = pos + Vector2(46.0, -6.0)
+		var bar := LPC.make_pixel_sprite("barrel.png", Rect2(0, 8, 32, 42), Vector2(1.35, 1.35))
+		bar.position = pos + Vector2(68.0, 6.0)
 		arena_root.add_child(bar)
 	elif kind == "shop":
-		var tbl := LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 0, 96, 96), Vector2(1.35, 1.0))
-		tbl.position = pos + Vector2(0.0, -6.0)
+		# Merry & Pippin stand clearly side-by-side behind a sleek low wooden supply counter (ZERO overlap!)
+		var merry := LPC.make_animated_sprite("frodo", 1.58, -22.0)
+		merry.position = pos + Vector2(-46.0, -34.0)
+		merry.modulate = Color("#b8f5c8")
+		arena_root.add_child(merry)
+		var pippin := LPC.make_animated_sprite("sam", 1.58, -22.0)
+		pippin.position = pos + Vector2(46.0, -34.0)
+		pippin.modulate = Color("#ffe7b3")
+		arena_root.add_child(pippin)
+		# Sleek cropped wooden counter placed cleanly BELOW Merry & Pippin (+60px vertical clearance)
+		var tbl := LPC.make_pixel_sprite("vendors_table.png", Rect2(0, 56, 96, 40), Vector2(1.28, 0.88))
+		tbl.position = pos + Vector2(0.0, 26.0)
 		arena_root.add_child(tbl)
-		var merch := LPC.make_animated_sprite("sam", 1.55, -20.0)
-		merch.position = pos + Vector2(0.0, -48.0)
-		arena_root.add_child(merch)
-		var ch := LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.5, 1.5), Color("#ffe4a0"))
-		ch.position = pos + Vector2(72.0, 2.0)
+		var bar_l := LPC.make_pixel_sprite("barrel.png", Rect2(0, 8, 32, 42), Vector2(1.35, 1.35))
+		bar_l.position = pos + Vector2(-112.0, 10.0)
+		arena_root.add_child(bar_l)
+		var ch := LPC.make_pixel_sprite("chests.png", Rect2(0, 0, 32, 32), Vector2(1.45, 1.45), Color("#ffe4a0"))
+		ch.position = pos + Vector2(112.0, 12.0)
 		arena_root.add_child(ch)
 	elif kind == "boon":
 		var light_tex: Texture2D = load("res://assets/sprites/vfx/light_radial.png") if ResourceLoader.exists("res://assets/sprites/vfx/light_radial.png") else null
@@ -933,10 +951,13 @@ func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 	room_cleared = true
 	AudioManager.play_sfx("victory", 0.04, -3.0)
 
-	# Persist boss victory & Hero/Weapon/One Ring unlocks!
+	# Persist boss victory & Hero/Weapon/One Ring/Shrine unlocks!
 	var def_map: Dictionary = SaveManager.current_save.get("defeated_bosses", {})
+	var first_boromir_clear: bool = (boss_id == "boromir") and not bool(def_map.get("boromir", false))
 	def_map[boss_id] = true
 	SaveManager.current_save["defeated_bosses"] = def_map
+	if first_boromir_clear:
+		new_unlocks.append("Mirror of Galadriel Unlocked: Area, Charge & Weapon Charge Upgrades!")
 
 	var unlocked_heroes: Array = SaveManager.current_save.get("unlocked_heroes", [])
 	for hid in def.get("unlock_heroes", []):
@@ -995,13 +1016,35 @@ func _on_boss_defeated(boss_id: String, boss_node: Node2D) -> void:
 func _on_hobbit_ally_fell(_ally_id: String, ally_name: String) -> void:
 	if run_over:
 		return
-	_finish_run(false, "%s fell at Amon Hen before the Fellowship could escape!" % ally_name)
+	_trigger_defeat_sequence("%s fell at Amon Hen before the Fellowship could escape!" % ally_name)
 
 
 func _on_hero_died() -> void:
 	if run_over:
 		return
-	_finish_run(false, "You fell in %s (%s). Carry your Mithril back to the Mirror of Galadriel!" % [String(current_biome.get("short_name", "Middle-earth")), current_room_title])
+	if is_instance_valid(hero) and hero.anim_sprite != null:
+		if hero.anim_sprite.sprite_frames != null and hero.anim_sprite.sprite_frames.has_animation("hurt"):
+			hero.current_anim_name = "hurt"
+			hero.anim_sprite.play("hurt")
+	_trigger_defeat_sequence("You fell in %s (%s). Sauron's shadow deepens over Middle-earth..." % [String(current_biome.get("short_name", "Middle-earth")), current_room_title])
+
+
+func _trigger_defeat_sequence(reason: String) -> void:
+	if run_over:
+		return
+	run_over = true
+	set_run_paused(true)
+	AudioManager.play_sfx("boss_roar", 0.04, -2.0)
+	AudioManager.play_sfx("defeat", 0.03, -3.0)
+	add_camera_shake(14.0)
+	if GameEvents.death_cinematic_requested.get_connections().size() > 0:
+		GameEvents.death_cinematic_requested.emit(reason, Callable(self, "_finalize_defeat_summary").bind(reason))
+	else:
+		_finalize_defeat_summary(reason)
+
+
+func _finalize_defeat_summary(reason: String) -> void:
+	_finish_run(false, reason)
 
 
 func _on_ring_toggled(active: bool) -> void:
@@ -1078,11 +1121,23 @@ func _spawn_exit_doors() -> void:
 			else:
 				doors.append({"pos": Vector2(0.0, y_pos), "label": "Northern Stone Passage", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
 		else:
-			doors.append({"pos": Vector2(0.0, y_pos), "label": "Ancient Sealed Gate (Heavy Presence Beyond)", "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#f59e0b")})
+			# After all 3 combat rooms, if the player has NOT met Merry & Pippin OR Frodo yet in this Act,
+			# guarantee a Pre-Boss Respite (Merry & Pippin's Cart or Frodo's Fellowship Camp) before the Boss!
+			if not visited_hobbit_this_act and not visited_shop_this_act:
+				var respite_kind := "shop" if (gold >= 75 and randf() < 0.55) else "hobbit"
+				doors.append({"pos": Vector2(0.0, y_pos), "label": "Lantern-Lit Sanctuary Alcove (Rest Before Boss)", "target_act": act_index, "target_chamber": 3, "target_kind": respite_kind, "color": Color("#86efac")})
+			else:
+				doors.append({"pos": Vector2(0.0, y_pos), "label": "Ancient Sealed Gate (Heavy Presence Beyond)", "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#f59e0b")})
 	elif chamber_kind == "hobbit":
-		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": myst_col})
+		if chamber_in_act >= 3:
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "Ancient Sealed Gate (Heavy Presence Beyond)", "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#f59e0b")})
+		else:
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 2, "target_kind": "combat", "color": myst_col})
 	elif chamber_kind == "shop":
-		doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
+		if chamber_in_act >= 3:
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "Ancient Sealed Gate (Heavy Presence Beyond)", "target_act": act_index, "target_chamber": 4, "target_kind": "boss", "color": Color("#f59e0b")})
+		else:
+			doors.append({"pos": Vector2(0.0, y_pos), "label": "Continue Down the Darkened Passage", "target_act": act_index, "target_chamber": 3, "target_kind": "combat", "color": myst_col})
 
 	for sp in doors:
 		var arch := LPC.make_pixel_sprite("castlewalls.png", Rect2(16, 352, 96, 128), Vector2(1.45, 1.05), Color("#c2d0d8"))
@@ -1219,28 +1274,28 @@ func trigger_nearby_interaction() -> void:
 			var amt := 28 + act_index * 12
 			gold += amt
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
-			GameEvents.toast_requested.emit("G: Iron-Bound Strongbox opened: +%d Gold!" % amt, Color("#fbbf24"))
+			GameEvents.item_acquired.emit({"badge": "TREASURE FOUND", "name": "Iron-Bound Strongbox", "effect": "+%d Gold Coins" % amt, "icon": "[G]", "color": Color("#fbbf24"), "duration": 1.85})
 		elif ctype == "supply_crates":
 			var g_amt := 18 + act_index * 8
 			var h_amt := 22
 			gold += g_amt
 			hero.hp = minf(hero.max_hp, hero.hp + float(h_amt))
 			AudioManager.play_sfx("pickup", 0.06, -5.0)
-			GameEvents.toast_requested.emit("+ Supply Crates rummaged: +%dg Gold & +%d HP!" % [g_amt, h_amt], Color("#86efac"))
+			GameEvents.item_acquired.emit({"badge": "SUPPLIES FOUND", "name": "Abandoned Supply Crates", "effect": "+%dg Gold  •  +%d HP Restored" % [g_amt, h_amt], "icon": "[+]", "color": Color("#86efac"), "duration": 1.85})
 		elif ctype == "forgotten_urn":
 			var sh_amt := 30 + act_index * 8
 			var g_amt := 14 + act_index * 6
 			hero.shield += float(sh_amt)
 			gold += g_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
-			GameEvents.toast_requested.emit("[#] Ancient Relic awakened: +%d Shield & +%dg Gold!" % [sh_amt, g_amt], Color("#7dd3fc"))
+			GameEvents.item_acquired.emit({"badge": "RELIC AWAKENED", "name": "Ancient Carved Relic", "effect": "+%d Shield  •  +%dg Gold" % [sh_amt, g_amt], "icon": "[#]", "color": Color("#7dd3fc"), "duration": 1.85})
 		elif ctype == "runestone":
 			var m_amt := 5 + act_index * 2
 			mithril_earned += m_amt
 			hero.max_hp += 10.0
 			hero.hp = minf(hero.max_hp, hero.hp + 15.0)
 			AudioManager.play_sfx("boon", 0.05, -5.0)
-			GameEvents.toast_requested.emit("* Elven Runestone blessing: +10 Max HP & +%d Mithril!" % m_amt, Color("#c084fc"))
+			GameEvents.item_acquired.emit({"badge": "ELVEN BLESSING", "name": "Weathered Elven Runestone", "effect": "+10 Max HP  •  +%d Mithril" % m_amt, "icon": "*", "color": Color("#c084fc"), "duration": 1.85})
 		elif ctype == "lembas_cache":
 			var heal_amt := 38
 			var g_amt := 12 + act_index * 5
@@ -1250,12 +1305,12 @@ func trigger_nearby_interaction() -> void:
 			if hero.hp - before_hp < 10.0:
 				hero.shield += 18.0
 			AudioManager.play_sfx("heal", 0.05, -5.0)
-			GameEvents.toast_requested.emit("+ Hidden Shire Bundle: +%d HP, +%dg Gold%s!" % [heal_amt, g_amt, " & +18 Shield" if (hero.hp - before_hp < 10.0) else ""], Color("#4ade80"))
+			GameEvents.item_acquired.emit({"badge": "SHIRE PROVISION", "name": "Hidden Lembas Bundle", "effect": "+%d HP  •  +%dg Gold%s" % [heal_amt, g_amt, "  •  +18 Shield" if (hero.hp - before_hp < 10.0) else ""], "icon": "[+]", "color": Color("#4ade80"), "duration": 1.85})
 		elif ctype == "mithril_cache":
 			var m_amt := 7 + act_index * 2
 			mithril_earned += m_amt
 			AudioManager.play_sfx("boon", 0.06, -5.0)
-			GameEvents.toast_requested.emit("M: Mithril Vein mined: +%d Mithril!" % m_amt, Color("#7dd3fc"))
+			GameEvents.item_acquired.emit({"badge": "RARE ORE MINED", "name": "Glinting Mithril Vein", "effect": "+%d Mithril Shards" % m_amt, "icon": "[M]", "color": Color("#7dd3fc"), "duration": 1.85})
 		elif ctype == "power_relic" or ctype == "power_drop":
 			var found_p: Dictionary = data.get("power", {})
 			if found_p.is_empty():
@@ -1287,12 +1342,12 @@ func resolve_cast_power_choice(accept: bool, new_power: Dictionary = {}) -> void
 			var next_r: int = mini(3, int(hero.equipped_cast_power.get("rank", 1)) + 1)
 			chosen["rank"] = next_r
 			hero.equip_cast_power(chosen)
-			GameEvents.toast_requested.emit("[Q] Power Empowered: %s (Lv.%d)!" % [String(chosen["name"]), next_r], chosen.get("color", Color("#7dd3fc")))
+			GameEvents.item_acquired.emit({"badge": "POWER EMPOWERED", "name": "%s (Lv.%d)" % [String(chosen["name"]), next_r], "effect": String(chosen.get("summary", "Cast Power upgraded!")), "icon": String(chosen.get("icon", "[Q]")), "color": chosen.get("color", Color("#7dd3fc")), "duration": 1.9})
 		else:
 			if not chosen.has("rank"):
 				chosen["rank"] = 1
 			hero.equip_cast_power(chosen)
-			GameEvents.toast_requested.emit("[Q] Power Equipped: %s! Press Q to unleash!" % String(chosen["name"]), chosen.get("color", Color("#7dd3fc")))
+			GameEvents.item_acquired.emit({"badge": "POWER EQUIPPED [Q]", "name": String(chosen["name"]), "effect": String(chosen.get("summary", "Press Q to unleash!")), "icon": String(chosen.get("icon", "[Q]")), "color": chosen.get("color", Color("#7dd3fc")), "duration": 1.9})
 		AudioManager.play_sfx("victory", 0.08, -5.0)
 	else:
 		GameEvents.toast_requested.emit("Kept current Cast Power.", Color("#94a3b8"))
@@ -1317,7 +1372,7 @@ func apply_selected_boon(choice: Dictionary) -> void:
 	boon_claimed = true
 	room_pedestal = {}
 	AudioManager.play_sfx("boon", 0.04, -4.0)
-	GameEvents.toast_requested.emit("* Blessing Acquired: %s!" % String(choice["name"]), choice.get("rarity", {}).get("color", Color("#fbbf24")))
+	GameEvents.item_acquired.emit({"badge": "VALAR BLESSING", "name": String(choice["name"]), "effect": String(choice.get("desc", "Blessing inscribed!")), "icon": "*", "color": choice.get("rarity", {}).get("color", Color("#fbbf24")), "duration": 1.8})
 	set_run_paused(false)
 
 
@@ -1358,7 +1413,7 @@ func apply_hobbit_offer(offer: Dictionary) -> void:
 	hobbit_claimed = true
 	room_pedestal = {}
 	AudioManager.play_sfx("heal", 0.05, -4.0)
-	GameEvents.toast_requested.emit("+ Received %s!" % String(offer["name"]), Color("#86efac"))
+	GameEvents.item_acquired.emit({"badge": "FELLOWSHIP GIFT", "name": String(offer["name"]), "effect": String(offer.get("desc", "Aid received!")), "icon": "[+]", "color": Color("#86efac"), "duration": 1.9})
 	set_run_paused(false)
 
 
@@ -1387,7 +1442,7 @@ func buy_shop_item(item: Dictionary) -> bool:
 			hero.mods["boss_dmg_mult"] = float(hero.mods["boss_dmg_mult"]) + 0.20
 	shop_purchases.append("%s (%dg)" % [String(item["name"]), cost])
 	AudioManager.play_sfx("pickup", 0.05, -4.0)
-	GameEvents.toast_requested.emit(" Purchased %s!" % String(item["name"]), Color("#fbbf24"))
+	GameEvents.item_acquired.emit({"badge": "SHIRE PURCHASE", "name": String(item["name"]), "effect": String(item.get("desc", "Supply acquired!")), "icon": "[G]", "color": Color("#fbbf24"), "duration": 1.85})
 	return true
 
 

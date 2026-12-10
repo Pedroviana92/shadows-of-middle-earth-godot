@@ -20,6 +20,7 @@ var onboarding_panel: PanelContainer
 var onboarding_box: VBoxContainer
 var toast_box: VBoxContainer
 var active_weapon_group: String = "all"
+var active_mirror_category: String = "movement"
 var active_modal: String = ""
 
 
@@ -31,6 +32,8 @@ func _ready() -> void:
 	GameEvents.save_updated.connect(func(_s): refresh_hud())
 	GameEvents.loadout_changed.connect(func(_h, _w): refresh_hud())
 	GameEvents.toast_requested.connect(show_toast)
+	GameEvents.ui_cancel_requested.connect(_on_ui_cancel_requested)
+	GameEvents.ui_tab_step_requested.connect(_on_ui_tab_step_requested)
 	refresh_hud()
 
 
@@ -248,11 +251,11 @@ func _input(event: InputEvent) -> void:
 				return
 		elif active_modal == "mirror":
 			if event.is_action_pressed("ui_tab_next"):
-				_cycle_mirror_hero(1)
+				_cycle_mirror_category(1)
 				get_viewport().set_input_as_handled()
 				return
 			elif event.is_action_pressed("ui_tab_prev"):
-				_cycle_mirror_hero(-1)
+				_cycle_mirror_category(-1)
 				get_viewport().set_input_as_handled()
 				return
 	elif visible and event.is_action_pressed("pause"):
@@ -270,6 +273,18 @@ func _cycle_weapon_group(step: int) -> void:
 	active_weapon_group = String(DataRegistry.WEAPON_GROUPS[idx]["id"])
 	AudioManager.play_sfx("ui_click")
 	open_weapons_modal()
+
+
+func _cycle_mirror_category(step: int) -> void:
+	var idx := 0
+	for i in range(DataRegistry.MIRROR_CATEGORIES.size()):
+		if String(DataRegistry.MIRROR_CATEGORIES[i]["id"]) == active_mirror_category:
+			idx = i
+			break
+	idx = posmod(idx + step, DataRegistry.MIRROR_CATEGORIES.size())
+	active_mirror_category = String(DataRegistry.MIRROR_CATEGORIES[idx]["id"])
+	AudioManager.play_sfx("ui_click")
+	open_mirror_modal()
 
 
 func _cycle_mirror_hero(step: int) -> void:
@@ -360,9 +375,24 @@ func show_toast(msg: String, accent: Color = Color("#fde047")) -> void:
 	tw.tween_callback(p.queue_free)
 
 
+func _on_ui_cancel_requested() -> void:
+	if modal_backdrop.visible:
+		close_modal()
+
+
+func _on_ui_tab_step_requested(step: int) -> void:
+	if not modal_backdrop.visible:
+		return
+	if active_modal == "weapons":
+		_cycle_weapon_group(step)
+	elif active_modal == "mirror":
+		_cycle_mirror_category(step)
+
+
 func _open_modal_base(modal_id: String, eyebrow_txt: String, title_txt: String) -> void:
 	active_modal = modal_id
 	modal_backdrop.visible = true
+	UITheme.set_active_modal_root(modal_backdrop)
 	if hub_ref != null and hub_ref.hero != null:
 		hub_ref.hero.input_locked = true
 	for ch in modal_content.get_children():
@@ -402,6 +432,7 @@ func close_modal() -> void:
 		SaveManager.persist()
 	active_modal = ""
 	modal_backdrop.visible = false
+	UITheme.clear_active_modal_root(modal_backdrop)
 	if hub_ref != null and hub_ref.hero != null:
 		hub_ref.hero.input_locked = false
 	GameEvents.modal_closed.emit()
@@ -522,10 +553,15 @@ func open_heroes_modal() -> void:
 		btn.text = "%s%s\n%s\n%s" % [h["name"], " [*]" if is_sel else "", h["title"].split("•")[0].strip_edges(), ("HP %d • SPD %d" % [int(h["max_hp"]), int(h["move_speed"])]) if is_u else "[LOCKED] Boss Unlock"]
 		btn.add_theme_font_size_override("font_size", 12)
 		UITheme.style_button(btn, is_sel, Color("#fde047") if is_sel else (h["color"] if is_u else Color("#7f1d1d")))
-		btn.disabled = not is_u
+		btn.modulate = Color.WHITE if is_u else Color(0.66, 0.68, 0.75, 0.80)
 		btn.mouse_entered.connect(func(): show_hero_info.call(h_cap))
 		btn.focus_entered.connect(func(): show_hero_info.call(h_cap))
 		btn.pressed.connect(func():
+			show_hero_info.call(h_cap)
+			if not is_u:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				show_toast("%s is locked — %s" % [h_cap["name"], String(h_cap.get("unlock_hint", "Defeat Act Boss"))], Color("#f87171"))
+				return
 			save["selected_hero_id"] = h_cap["id"]
 			save["onboarding"]["picked_hero"] = true
 			SaveManager.persist()
@@ -660,16 +696,20 @@ func open_weapons_modal() -> void:
 		var spec := DataRegistry.get_hero_weapon_special(String(hero["id"]), String(w_dict["id"]))
 		var syn: Dictionary = spec.get("synergy", {})
 		var dmg_m: float = float(aff.get("dmg_mult", 1.0))
-		detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.045, 0.055, 0.095, 0.96), spec["color"], 10, 12))
+		var spd_m: float = float(aff.get("spd_mult", 1.0))
+		var crit_b: float = float(aff.get("crit_bonus", 0.0))
+		detail.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.045, 0.055, 0.095, 0.96), Color("#f87171") if String(aff["tier"]) == "mismatch" else spec["color"], 10, 12))
 		d_title.text = "%s %s  (%s)" % [w_dict["icon"], w_dict["name"], w_dict["category"]]
 		d_aff.text = String(aff["label"])
 		d_aff.add_theme_color_override("font_color", aff["color"])
-		d_lock.visible = not is_u
+		d_lock.visible = (not is_u) or (String(aff["tier"]) == "mismatch")
 		if not is_u:
 			d_lock.text = "[LOCKED] %s" % String(w_dict.get("unlock_hint", "Defeat Act Boss to unlock"))
-		chip_atk.text = "%d" % int(round(float(w_dict["attack_dmg"]) * dmg_m))
+		elif String(aff["tier"]) == "mismatch":
+			d_lock.text = "! AFFINITY WARNING: %s (Still usable, but much weaker for %s!)" % [String(aff.get("note", "")), hero["name"]]
+		chip_atk.text = "%d  (×%.2f SPD)" % [int(round(float(w_dict["attack_dmg"]) * dmg_m)), float(w_dict["attack_spd"]) * spd_m]
 		chip_spec.text = "%d  (%.1fs CD)" % [int(round(float(w_dict["special_dmg"]) * dmg_m)), float(w_dict["special_cd"])]
-		chip_crit.text = "+%d%%" % int(round(float(w_dict["crit_chance"]) * 100.0))
+		chip_crit.text = "+%d%%" % int(round(maxf(0.0, float(w_dict["crit_chance"]) + crit_b) * 100.0))
 		kit_atk_l.text = "Attack (%s) — %s: %s  (Hold for Charged Strike!)" % [sc_map["attack"], w_dict["attack_name"], w_dict["attack_style"]]
 		var sp_sb := StyleBoxFlat.new()
 		sp_sb.bg_color = Color(0.10, 0.11, 0.18, 0.92)
@@ -686,13 +726,14 @@ func open_weapons_modal() -> void:
 		]
 		kit_cast_l.text = "Cast Power (%s) — Equippable Middle-earth Powers: Discover Summons (Mountain Troll, Great Eagles, Oathbreakers) & Istari Spells in Chambers & Mini-Boss drops!" % sc_map["cast"]
 
+	var selected_w_btn: Button = null
 	for w in DataRegistry.WEAPONS:
 		if active_weapon_group != "all" and w["group"] != active_weapon_group:
 			continue
 		var is_u: bool = w["id"] in unlocked
 		var is_sel: bool = String(w["id"]) == String(save["selected_weapon_id"])
 		var aff := DataRegistry.get_weapon_affinity(hero, w["id"])
-		var aff_short := "* Best Fit" if String(aff["tier"]) == "signature" else ("+ Good Fit" if String(aff["tier"]) == "good" else "Standard")
+		var aff_short := String(aff.get("short", "Standard"))
 		var w_cap: Dictionary = w
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(148, 62)
@@ -715,9 +756,14 @@ func open_weapons_modal() -> void:
 				AudioManager.play_sfx("hit", 0.05, -10.0)
 		)
 		grid.add_child(btn)
+		if is_sel:
+			selected_w_btn = btn
 
 	show_weapon_info.call(DataRegistry.get_weapon(String(save["selected_weapon_id"])))
-	UITheme.focus_first_button(grid)
+	if selected_w_btn != null:
+		selected_w_btn.call_deferred("grab_focus")
+	else:
+		UITheme.focus_first_button(grid)
 
 
 func open_mirror_modal() -> void:
@@ -726,11 +772,12 @@ func open_mirror_modal() -> void:
 	var unlocked: Array = save.get("unlocked_heroes", [])
 	var hero_unlocked: bool = String(hero["id"]) in unlocked
 	var totals := DataRegistry.get_hero_mirror_totals(hero["id"])
-	_open_modal_base("mirror", "RIVENDELL • MIRROR OF GALADRIEL", "Permanent Hero Blessings   (* %d Mithril)" % int(save["mithril"]))
+	var sc := InputDeviceManager.get_scheme()
+	_open_modal_base("mirror", "RIVENDELL • MIRROR OF GALADRIEL  (%s/%s Switch Category • D-Pad/Stick Navigate)" % [sc["tab_prev"], sc["tab_next"]], "Permanent Hero Blessings   (* %d Mithril)" % int(save["mithril"]))
 
-	# 1. Hero Switcher Pill Bar (.mirror-hero-bar — shows all 7 heroes just like first game!)
+	# 1. Hero Switcher Pill Bar (all 7 heroes cleanly selectable via controller or mouse)
 	var hero_bar := HBoxContainer.new()
-	hero_bar.add_theme_constant_override("separation", 6)
+	hero_bar.add_theme_constant_override("separation", 5)
 	modal_content.add_child(hero_bar)
 	for h in DataRegistry.HEROES:
 		var is_u: bool = String(h["id"]) in unlocked
@@ -739,7 +786,7 @@ func open_mirror_modal() -> void:
 		var h_cap: Dictionary = h
 		var hb := Button.new()
 		hb.text = "%s (%d/%d)%s" % [h["name"], h_tot["total_ranks"], h_tot["max_ranks"], "" if is_u else " [L]"]
-		hb.add_theme_font_size_override("font_size", 11)
+		hb.add_theme_font_size_override("font_size", 10.5)
 		UITheme.style_button(hb, is_cur, h["color"] if is_cur else Color("#475569"))
 		hb.modulate = Color.WHITE if is_u else Color(0.65, 0.68, 0.75, 0.72)
 		hb.pressed.connect(func():
@@ -751,54 +798,82 @@ func open_mirror_modal() -> void:
 		)
 		hero_bar.add_child(hb)
 
-	# 2. Hero Banner + Active Permanent Bonuses Strip (.mirror-hero-banner + .mirror-totals-bar)
+	# 2. 6-Category Skill Tabs (Movement Speed | Attack Speed | Attack Power | Area Attacks [Boss 1] | Charge Attacks [Boss 1] | Special & Weapon Charges)
+	var cat_bar := HBoxContainer.new()
+	cat_bar.add_theme_constant_override("separation", 5)
+	modal_content.add_child(cat_bar)
+	var active_cat_def: Dictionary = DataRegistry.MIRROR_CATEGORIES[0]
+	for cat_def in DataRegistry.MIRROR_CATEGORIES:
+		var cid := String(cat_def["id"])
+		var is_sel_cat := (cid == active_mirror_category)
+		if is_sel_cat:
+			active_cat_def = cat_def
+		var cat_unlocked := DataRegistry.is_mirror_category_unlocked(cat_def)
+		var cat_skills := DataRegistry.get_hero_mirror_skills(hero["id"], cid)
+		var c_ranks := 0
+		var c_max := 0
+		for cs in cat_skills:
+			c_ranks += SaveManager.get_hero_skill_rank(hero["id"], String(cs["id"]))
+			c_max += int(cs["max_rank"])
+		var cb := Button.new()
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.text = "%s%s\n(%d/%d)" % [String(cat_def["short"]), "" if cat_unlocked else " [BOSS 1]", c_ranks, c_max]
+		cb.add_theme_font_size_override("font_size", 10.5)
+		UITheme.style_button(cb, is_sel_cat, cat_def["color"] if cat_unlocked else Color("#f87171", 0.65))
+		cb.modulate = Color.WHITE if cat_unlocked else Color(0.76, 0.72, 0.76, 0.88)
+		var cid_cap := cid
+		cb.pressed.connect(func():
+			active_mirror_category = cid_cap
+			AudioManager.play_sfx("ui_click")
+			open_mirror_modal()
+		)
+		cat_bar.add_child(cb)
+
+	# 3. Active Category Info + Hero Permanent Bonuses Strip
+	var cat_is_open := DataRegistry.is_mirror_category_unlocked(active_cat_def)
 	var banner := PanelContainer.new()
-	banner.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.065, 0.11, 0.94), Color("#c9a14a", 0.55), 1, 8, 9))
+	var ban_border: Color = active_cat_def["color"] if cat_is_open else Color("#f87171")
+	banner.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.065, 0.11, 0.94), ban_border, 1, 8, 8))
 	modal_content.add_child(banner)
 	var bh := HBoxContainer.new()
-	bh.add_theme_constant_override("separation", 12)
+	bh.add_theme_constant_override("separation", 10)
 	banner.add_child(bh)
 
 	if ResourceLoader.exists(String(hero["sprite"])):
 		var port := TextureRect.new()
 		port.texture = load(String(hero["sprite"]))
-		port.custom_minimum_size = Vector2(46, 46)
+		port.custom_minimum_size = Vector2(42, 42)
 		port.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		bh.add_child(port)
 
 	var bv := VBoxContainer.new()
 	bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bv.add_theme_constant_override("separation", 3)
+	bv.add_theme_constant_override("separation", 2)
 	bh.add_child(bv)
 
 	var bt_row := HBoxContainer.new()
 	bv.add_child(bt_row)
-	var b_ttl := UITheme.make_tolkien_label("%s's Mirror Skills%s" % [hero["name"], "" if hero_unlocked else "  [LOCKED HERO]"], 15, Color("#fef08a"), false)
+	var b_ttl := UITheme.make_tolkien_label("%s — %s%s" % [hero["name"], String(active_cat_def["label"]), "" if hero_unlocked else "  [LOCKED HERO]"], 14.5, Color("#fef08a"), false)
 	b_ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bt_row.add_child(b_ttl)
-	var r_pill := UITheme.make_label("Ranks Invested: %d / %d" % [int(totals["total_ranks"]), int(totals["max_ranks"])], 11.5, Color("#7dd3fc"))
-	bt_row.add_child(r_pill)
+	bt_row.add_child(UITheme.make_label("Total Ranks: %d / %d" % [int(totals["total_ranks"]), int(totals["max_ranks"])], 11, Color("#7dd3fc")))
 
-	var sum_map: Dictionary = totals.get("summary", {})
-	var bonus_parts: Array[String] = []
-	for k in sum_map.keys():
-		var entry: Dictionary = sum_map[k]
-		bonus_parts.append("%s +%d%s" % [String(k), int(entry["val"]), String(entry["unit"])])
-	var sum_txt := ("ACTIVE BONUSES: " + "  •  ".join(bonus_parts)) if not bonus_parts.is_empty() else ("%s — %s" % [hero["title"], hero["passive_desc"]])
-	var b_sub := UITheme.make_label(sum_txt, 11, Color("#86efac") if not bonus_parts.is_empty() else Color("#94a3b8"))
+	var cat_sub_txt := String(active_cat_def["desc"]) if cat_is_open else "[LOCKED] Defeat Act I Boss (Corrupted Boromir) to unlock these permanent upgrades! You can still use base area & charge attacks in combat."
+	var b_sub := UITheme.make_label(cat_sub_txt, 11, Color("#fca5a5") if not cat_is_open else Color("#cbd5e1"))
 	b_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bv.add_child(b_sub)
 
-	# 3. 4x2 Rich Mirror Card Grid (ALL 8 cards visible with Category Badge, Visual Rank Pips, Current->Next & Upgrade Button — ZERO scroll!)
+	# 4. 3-Column Controller-Navigable Skill Card Grid (ALL cards ALWAYS focusable so D-Pad/Left Stick glides cleanly!)
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 3
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	modal_content.add_child(grid)
 
-	var skills := DataRegistry.get_hero_mirror_skills(hero["id"])
+	var skills := DataRegistry.get_hero_mirror_skills(hero["id"], active_mirror_category)
+	var first_skill_btn: Button = null
 	for sk in skills:
 		var sk_cap: Dictionary = sk
 		var r := SaveManager.get_hero_skill_rank(hero["id"], String(sk["id"]))
@@ -806,41 +881,47 @@ func open_mirror_modal() -> void:
 		var bd := DataRegistry.get_mirror_skill_breakdown(sk, r)
 		var maxed: bool = bd["maxed"]
 		var cost: int = bd["cost"]
-		var can_buy := (hero_unlocked and not maxed and int(save["mithril"]) >= cost)
+		var skill_unlocked: bool = DataRegistry.is_mirror_skill_unlocked(sk)
+		var can_buy := (hero_unlocked and skill_unlocked and not maxed and int(save["mithril"]) >= cost)
 
-		var card_border := Color("#fde047") if maxed else (Color("#7dd3fc") if r > 0 else Color("#475569", 0.65))
+		var base_border := Color("#fde047") if maxed else (Color("#f87171", 0.55) if not skill_unlocked else (Color("#7dd3fc") if r > 0 else Color("#475569", 0.7)))
 		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(262, 168)
+		card.custom_minimum_size = Vector2(340, 152 if skills.size() > 3 else 210)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", UITheme.make_panel(Color(0.08, 0.095, 0.15, 0.95), card_border, 8, 9))
+		var card_normal_sb := UITheme.make_panel(Color(0.08, 0.095, 0.15, 0.95), base_border, 8, 9)
+		var card_focus_sb := UITheme.make_panel(Color(0.12, 0.145, 0.23, 0.98), Color("#fde047"), 8, 9)
+		card_focus_sb.set_border_width_all(3)
+		card.add_theme_stylebox_override("panel", card_normal_sb)
 		grid.add_child(card)
 
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
+		vb.add_theme_constant_override("separation", 3)
 		card.add_child(vb)
 
-		# Card Header: Category Badge + Visual Rank Pips!
 		var top_r := HBoxContainer.new()
 		vb.add_child(top_r)
-		var cat_l := UITheme.make_label(String(sk["cat"]), 9.5, Color("#7dd3fc") if r > 0 else Color("#c9a14a"))
+		var cat_l := UITheme.make_label(String(sk["cat"]) + ("" if skill_unlocked else " [BOSS 1]"), 9.5, Color("#f87171") if not skill_unlocked else (Color("#7dd3fc") if r > 0 else Color("#c9a14a")))
 		cat_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top_r.add_child(cat_l)
 
 		var pip_row := HBoxContainer.new()
-		pip_row.add_theme_constant_override("separation", 3)
+		pip_row.add_theme_constant_override("separation", 2)
 		top_r.add_child(pip_row)
 		for pi in range(max_r):
 			var pip := ColorRect.new()
-			pip.custom_minimum_size = Vector2(9.0, 9.0)
+			pip.custom_minimum_size = Vector2(8.0, 8.0)
 			pip.color = Color("#fde047") if pi < r else (Color("#7dd3fc", 0.55) if (pi == r and can_buy) else Color("#334155"))
 			pip_row.add_child(pip)
 		top_r.add_child(UITheme.make_label(" %d/%d" % [r, max_r], 9.5, Color("#7dd3fc")))
 
-		var header := UITheme.make_tolkien_label(String(sk["name"]), 13, Color("#fef08a"), false)
+		var header := UITheme.make_tolkien_label(String(sk["name"]), 13.5, Color("#fef08a") if skill_unlocked else Color("#cbd5e1"), false)
 		header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vb.add_child(header)
 
-		# Exact Current -> Next Stat Breakdown Rows right on the card!
+		var desc_l := UITheme.make_label(String(sk.get("desc", "")), 10, Color("#94a3b8"))
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vb.add_child(desc_l)
+
 		for row in bd["rows"]:
 			var line_txt := ""
 			var line_col := Color("#86efac")
@@ -859,21 +940,61 @@ func open_mirror_modal() -> void:
 		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vb.add_child(sp)
 
+		var btn_txt := ""
+		if not hero_unlocked:
+			btn_txt = "[LOCKED HERO]"
+		elif not skill_unlocked:
+			btn_txt = "[DEFEAT ACT I BOSS TO UNLOCK]"
+		elif maxed:
+			btn_txt = "[OK] MAX RANK"
+		elif can_buy:
+			btn_txt = "UPGRADE * %d MITHRIL" % cost
+		else:
+			btn_txt = "NEED * %d MITHRIL" % cost
+
 		var buy_btn := Button.new()
-		buy_btn.text = "[LOCKED]" if not hero_unlocked else ("[OK] MAXED" if maxed else ("UPGRADE * %d M" % cost if can_buy else "NEED * %d M" % cost))
-		buy_btn.add_theme_font_size_override("font_size", 11)
+		buy_btn.text = btn_txt
+		buy_btn.add_theme_font_size_override("font_size", 10.5)
 		buy_btn.custom_minimum_size = Vector2(0.0, 28.0)
-		UITheme.style_button(buy_btn, can_buy)
-		buy_btn.disabled = not can_buy
+		UITheme.style_button(buy_btn, can_buy, Color("#f87171", 0.55) if not skill_unlocked else (Color("#fde047") if can_buy else Color("#64748b")))
+		# NEVER set disabled=true so controllers can smoothly navigate across EVERY skill card!
+		buy_btn.modulate = Color.WHITE if (can_buy or maxed) else Color(0.76, 0.78, 0.85, 0.88)
+		buy_btn.focus_entered.connect(func(): card.add_theme_stylebox_override("panel", card_focus_sb))
+		buy_btn.focus_exited.connect(func(): card.add_theme_stylebox_override("panel", card_normal_sb))
+		buy_btn.mouse_entered.connect(func(): card.add_theme_stylebox_override("panel", card_focus_sb))
+		buy_btn.mouse_exited.connect(func():
+			if not buy_btn.has_focus():
+				card.add_theme_stylebox_override("panel", card_normal_sb)
+		)
 		buy_btn.pressed.connect(func():
+			if not hero_unlocked:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				show_toast("Unlock %s first by defeating Act Bosses!" % hero["name"], Color("#f87171"))
+				return
+			if not skill_unlocked:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				show_toast("Defeat Act I Boss (Corrupted Boromir) to unlock %s!" % String(sk_cap["name"]), Color("#f87171"))
+				return
+			if maxed:
+				AudioManager.play_sfx("ui_click", 0.05, -10.0)
+				return
+			if int(save["mithril"]) < cost:
+				AudioManager.play_sfx("hit", 0.05, -10.0)
+				show_toast("Need %d more Mithril for %s!" % [cost - int(save["mithril"]), String(sk_cap["name"])], Color("#fbbf24"))
+				return
 			save["mithril"] = int(save["mithril"]) - cost
 			SaveManager.set_hero_skill_rank(hero["id"], String(sk_cap["id"]), r + 1)
 			AudioManager.play_sfx("boon")
 			open_mirror_modal()
 		)
 		vb.add_child(buy_btn)
+		if first_skill_btn == null:
+			first_skill_btn = buy_btn
 
-	UITheme.focus_first_button(modal_content)
+	if first_skill_btn != null:
+		first_skill_btn.call_deferred("grab_focus")
+	else:
+		UITheme.focus_first_button(modal_content)
 
 
 func open_one_ring_modal() -> void:

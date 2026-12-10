@@ -448,10 +448,19 @@ static func create_base_run_mods(hero_id: String, mirror_totals: Dictionary, sta
 		"kill_heal": 0,
 		"burn_dps": 0.0,
 		"chill_sec": 0.0,
+		"chill_duration": 0.0,
 		"chain_lightning": 0.0,
+		"chain_lightning_dmg": 0.0,
 		"thorns_dmg": 0.0,
 		"knockback_mult": 1.0,
+		"dash_strike_bonus": 0.0,
 		"extra_proj": 0,
+		"bonus_projectiles": 0,
+		"super_arrow_charges": 0,
+		"super_arrow_dmg_mult": 1.0,
+		"super_bolt_radius": 0.0,
+		"super_bolt_dmg_mult": 1.0,
+		"magic_arrow_dmg": 0.0,
 		"rarity_bonus": 0.0,
 		"weapon_moveset": "",
 		"special_moveset": "",
@@ -504,6 +513,31 @@ static func create_base_run_mods(hero_id: String, mirror_totals: Dictionary, sta
 				mods["crit_mult"] = float(mods["crit_mult"]) + val / 100.0
 			"Attack Speed":
 				mods["attack_speed_mult"] = float(mods["attack_speed_mult"]) + val / 100.0
+			"Area Attack Radius":
+				mods["special_area_mult"] = float(mods["special_area_mult"]) + val / 100.0
+			"Dash-Strike DMG":
+				mods["dash_strike_bonus"] = float(mods["dash_strike_bonus"]) + val / 100.0
+			"Enemy Pushback":
+				mods["knockback_mult"] = float(mods["knockback_mult"]) + val / 100.0
+			"Special Recharge Speed":
+				mods["special_cd_mult"] = maxf(0.50, float(mods["special_cd_mult"]) * (1.0 - val / 100.0))
+			"Cast Power DMG":
+				mods["cast_dmg_mult"] = float(mods["cast_dmg_mult"]) + val / 100.0
+			"Extra Arrows & Bolts":
+				mods["extra_proj"] = int(mods["extra_proj"]) + int(val)
+				mods["bonus_projectiles"] = int(mods["bonus_projectiles"]) + int(val)
+			"Super Arrow Charges":
+				mods["super_arrow_charges"] = int(mods["super_arrow_charges"]) + int(val)
+			"Super Arrow DMG":
+				mods["super_arrow_dmg_mult"] = float(mods["super_arrow_dmg_mult"]) + val / 100.0
+			"Super Bolt Blast":
+				mods["super_bolt_radius"] = float(mods["super_bolt_radius"]) + val
+			"Super Bolt DMG":
+				mods["super_bolt_dmg_mult"] = float(mods["super_bolt_dmg_mult"]) + val / 100.0
+			"Magic Arrow Lightning":
+				mods["magic_arrow_dmg"] = float(mods["magic_arrow_dmg"]) + val
+				mods["chain_lightning"] = float(mods["chain_lightning"]) + val
+				mods["chain_lightning_dmg"] = float(mods["chain_lightning_dmg"]) + val
 			"Rare Boon Luck":
 				mods["rarity_bonus"] = float(mods["rarity_bonus"]) + val / 100.0
 			"Armor Shred":
@@ -512,6 +546,7 @@ static func create_base_run_mods(hero_id: String, mirror_totals: Dictionary, sta
 				mods["burn_dps"] = float(mods["burn_dps"]) + val
 			"Frost Slow Duration":
 				mods["chill_sec"] = float(mods["chill_sec"]) + val
+				mods["chill_duration"] = float(mods["chill_duration"]) + val
 			"Chain Lightning DMG":
 				mods["chain_lightning"] = float(mods["chain_lightning"]) + val
 			"Thorns Reflect DMG":
@@ -526,9 +561,10 @@ static func create_base_run_mods(hero_id: String, mirror_totals: Dictionary, sta
 				mods["dash_cd_mult"] = maxf(0.5, float(mods["dash_cd_mult"]) * (1.0 - val / 100.0))
 				mods["cast_cd_mult"] = maxf(0.5, float(mods["cast_cd_mult"]) * (1.0 - val / 100.0))
 
-	# Legolas Rank 3 Star Arrows milestone (+1 projectile)
+	# Legacy Legolas Rank 3 Star Arrows milestone (+1 projectile)
 	if hero_id == "legolas" and star_arrows_rank >= 3:
 		mods["extra_proj"] = int(mods["extra_proj"]) + 1
+		mods["bonus_projectiles"] = int(mods["bonus_projectiles"]) + 1
 
 	return mods
 
